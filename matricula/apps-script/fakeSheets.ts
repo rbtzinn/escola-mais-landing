@@ -177,6 +177,8 @@ export interface Seed {
   codeFile?: string;
   /** Serviço de mapas falso: endereço buscado → coordenadas (null: não achou). Sem ele, não há Maps. */
   geocode?: (query: string) => { lat: number; lng: number } | null;
+  /** Script criado direto (script.new): sem planilha ativa; o setup cria uma (começa vazia). */
+  standalone?: boolean;
 }
 
 /** Carrega o Code.js do zero (como o Google faz a cada pedido) com os serviços falsos. */
@@ -184,7 +186,7 @@ export function loadScript(seed: Seed = {}): Env {
   const stats = { locks: 0, getSheets: 0 };
   /** Endereços que o script buscou no serviço de mapas. */
   const geocodes: string[] = [];
-  const sheets: FakeSheet[] = [
+  const sheets: FakeSheet[] = seed.standalone ? [new FakeSheet('Página1')] : [
     new FakeSheet('Matrículas', seed.matriculas ?? []),
     new FakeSheet('Resumo por curso'),
     new FakeSheet(
@@ -197,7 +199,10 @@ export function loadScript(seed: Seed = {}): Env {
   ];
   const ss = {
     sheets,
-    getName: () => 'Planilha de teste',
+    name: 'Planilha de teste',
+    getName: () => ss.name,
+    getId: () => 'id-da-planilha-nova',
+    getUrl: () => 'https://docs.google.com/spreadsheets/d/id-da-planilha-nova/edit',
     getSheets() {
       stats.getSheets++;
       return sheets;
@@ -219,7 +224,14 @@ export function loadScript(seed: Seed = {}): Env {
   const bytes = (b: Buffer) => [...b].map((x) => (x > 127 ? x - 256 : x));
   const g = {
     SpreadsheetApp: new Proxy(
-      { openById: () => ss, getActiveSpreadsheet: () => ss },
+      {
+        openById: () => ss,
+        getActiveSpreadsheet: () => (seed.standalone ? null : ss),
+        create: (name: string) => {
+          ss.name = name;
+          return ss;
+        },
+      },
       { get: (t, p) => (p in t ? t[p as keyof typeof t] : chain()) },
     ),
     CacheService: {

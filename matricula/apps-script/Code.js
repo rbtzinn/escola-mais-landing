@@ -46,6 +46,7 @@
  * formatadas, sem apagar o que já existe.
  */
 function setup() {
+  var criada = createSheetIfNeeded_();
   var made = ensureSheets_();
   setupConfig_(made.config);
   var periodo = currentPeriod_(made.config);
@@ -76,6 +77,7 @@ function setup() {
   removeEmptyDefaultSheet_(made.ss);
 
   var aprovados = Math.max(made.approved.getLastRow() - 1, 0);
+  if (criada) Logger.log('Planilha nova criada no seu Google Planilhas: ' + criada.getUrl());
   Logger.log('Pronto: abas criadas na planilha "' + made.ss.getName() + '".');
   Logger.log(
     made.periods.length
@@ -1653,6 +1655,34 @@ function readPeriod_(sheet) {
 var ss_ = null;
 var made_ = null;
 
+/** Nome da planilha que o setup cria: pelo PERIODO ("2027.1" → Subsequente; "2027" → Integrado). */
+function sheetNameFor(periodo) {
+  var p = String(periodo == null ? '' : periodo).trim();
+  if (!isPeriod(p)) return 'Matrícula ETE Chico Science';
+  return p + ' Matrícula ' + (p.indexOf('.') > 0 ? 'Subsequente' : 'Integrado') + ' ETE Chico Science';
+}
+
+/**
+ * Script criado direto (script.new), sem planilha: o setup cria uma no seu Google Planilhas e
+ * guarda o endereço dela em SHEET_ID. Devolve a planilha criada, ou null se já havia uma.
+ */
+function createSheetIfNeeded_() {
+  var props = props_();
+  if (extractSheetId(props.getProperty('SHEET_ID'))) return null;
+  var active = null;
+  try {
+    active = SpreadsheetApp.getActiveSpreadsheet();
+  } catch (err) {
+    active = null;
+  }
+  if (active) return null;
+  var ss = SpreadsheetApp.create(sheetNameFor(props.getProperty('PERIODO')));
+  props.setProperty('SHEET_ID', ss.getId());
+  ss_ = ss;
+  made_ = null;
+  return ss;
+}
+
 function spreadsheet_() {
   if (ss_) return ss_;
   var id = extractSheetId(PropertiesService.getScriptProperties().getProperty('SHEET_ID'));
@@ -1661,7 +1691,7 @@ function spreadsheet_() {
     ss_ = SpreadsheetApp.getActiveSpreadsheet();
     if (!ss_)
       throw new Error(
-        'Planilha não encontrada. Em Configurações do projeto > Propriedades do script, crie SHEET_ID com o link da planilha.',
+        'Planilha não encontrada. Rode a função setup uma vez: ela cria a planilha sozinha.',
       );
   }
   return ss_;
@@ -2107,6 +2137,7 @@ if (typeof module !== 'undefined') {
   module.exports = {
     isValidCpf: isValidCpf,
     checkFormJson: checkFormJson,
+    sheetNameFor: sheetNameFor,
     headerNote: headerNote,
     parseNote: parseNote,
     validatePayload: validatePayload,
