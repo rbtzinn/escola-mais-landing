@@ -2,7 +2,16 @@ import { useState } from 'react';
 import { api, replyMessage, type Session } from '@/lib/adminApi';
 import { Button, Notice, TextField } from './ui';
 
-export function Login({ onLogin }: { onLogin: (s: Session) => void }) {
+export function Login({
+  onLogin,
+  url,
+  title = 'Entrar no painel',
+}: {
+  onLogin: (s: Session) => void;
+  /** Planilha de outro formulário (padrão: a deste painel). */
+  url?: string;
+  title?: string;
+}) {
   const [login, setLogin] = useState('');
   const [senha, setSenha] = useState('');
   const [busy, setBusy] = useState(false);
@@ -15,7 +24,13 @@ export function Login({ onLogin }: { onLogin: (s: Session) => void }) {
     }
     setBusy(true);
     setError('');
-    const r = await api('login', { login: login.trim().toLowerCase(), senha });
+    const r = await api(
+      'login',
+      { login: login.trim().toLowerCase(), senha },
+      undefined,
+      fetch,
+      url,
+    );
     setBusy(false);
     if (r.status === 'ok')
       onLogin({
@@ -36,7 +51,7 @@ export function Login({ onLogin }: { onLogin: (s: Session) => void }) {
       }}
       className="mx-auto max-w-sm space-y-5 rounded-2xl border-2 border-fg/15 bg-surface p-6"
     >
-      <h2 className="font-display text-3xl font-extrabold">Entrar no painel</h2>
+      <h2 className="font-display text-3xl font-extrabold">{title}</h2>
       <TextField
         id="login"
         label="Login"

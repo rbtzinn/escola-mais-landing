@@ -50,6 +50,21 @@ Em [`src/config.ts`](./src/config.ts):
 - cursos por modalidade (Integrado: Nutrição e Dietética, Farmácia; Subsequente: Farmácia, Enfermagem);
 - salário mínimo (hoje R$ 1.518).
 
+## Editar o formulário (painel, aba Formulário)
+
+Só a direção. A aba mostra **Editar formulário Integrado** e **Editar formulário Subsequente**; o do outro formulário pede o login daquela planilha uma vez (cada um fica na sua planilha).
+
+- **Clicou no card, edita:** texto da pergunta, dica, exemplo dentro do campo, opções (renomear, tirar, adicionar, mudar a ordem), "Outro", obrigatória ou não e **quando aparece** ("só quando a pergunta X for Y": as regras "se escolher X, abre Y").
+- **✕ exclui** a pergunta ou a etapa. Ela vai para "Excluídas", com **Restaurar**. Se ela abria outras, avisa antes, porque as outras somem junto.
+- **Pergunta e etapa novas**, e setas para mudar a ordem.
+- **Perguntas que o sistema usa** (CPF, nascimento, modalidade, curso, nome, CEP, bairro, estado e cidade do endereço, consentimento): só o texto e a dica mudam.
+- **Rascunho e Publicar:** o que você edita fica guardado no aparelho e só vai para os alunos ao clicar em **Publicar**, que mostra a lista do que muda. **Ver como o aluno vê** abre o formulário com o rascunho, sem enviar nada.
+- **Histórico:** cada publicação guarda quem fez (pelo login), quando e o que mudou. **Voltar para esta versão** publica uma versão antiga de novo; também dá para voltar ao formulário original.
+- **Duas pessoas ao mesmo tempo:** quem publica depois é avisado e escolhe entre ver a versão nova ou publicar por cima.
+- **Planilha:** mudou o texto da pergunta, a coluna muda de nome junto, em todas as abas de ano, e as respostas continuam nela. Pergunta nova ganha coluna nova. As colunas que o sistema e os gráficos leem (Data de nascimento, Curso, Bairro, Cidade e Estado do endereço, nome, Sexo, Cor ou raça, Renda, Essa escola era) mantêm o nome, para nada quebrar.
+
+Como funciona: o formulário "de fábrica" está no código (`src/lib/schema.ts`). A planilha guarda só o que mudou (`src/lib/formEdit.ts`), na aba escondida **Formulário**, uma linha por versão. O site lê a versão atual ao abrir; ela fica guardada no aparelho para abrir rápido na próxima vez.
+
 ## Gráficos do painel
 
 Aba **Gráficos** (direção e coordenação), do período escolhido, só matrículas ativas:
