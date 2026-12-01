@@ -61,6 +61,7 @@ function setup() {
     );
     sheet.getRange(1, 1, 1, header.length).setValues([header]);
     styleHeader_(sheet, header.length);
+    annotateHeader_(sheet, header, {});
   });
   setupApproved_(made.approved);
   setupExceptions_(made.exceptions);
@@ -107,6 +108,8 @@ function calcularDistancias() {
 /** Roda sozinho quando alguém edita a planilha (ex.: muda o Status): refaz o resumo. */
 function atualizarResumo(e) {
   if (e && e.range && !isPeriod(e.range.getSheet().getName())) return;
+  // Mexeram no cabeçalho: o texto da pergunta no site acompanha (ou o nome volta).
+  if (e && e.range && e.range.getRow() === 1) return onHeaderEdit_(e);
   writeSummary_(ensureSheets_());
 }
 
@@ -189,6 +192,13 @@ function validatePayload(data) {
     if (typeof data.columns[i] !== 'string' || typeof data.row[i] !== 'string')
       return 'Formato inválido.';
     if (data.row[i].length > MAX_CELL) return 'Resposta grande demais.';
+  }
+  // Pergunta de cada coluna (opcional; vira a nota do cabeçalho).
+  if (data.ids !== undefined) {
+    if (!Array.isArray(data.ids) || data.ids.length !== data.columns.length) return 'Formato inválido.';
+    for (var j = 0; j < data.ids.length; j++)
+      if (typeof data.ids[j] !== 'string' || data.ids[j].length > 120 || /[\[\]]/.test(data.ids[j]))
+        return 'Formato inválido.';
   }
   return null;
 }
@@ -722,7 +732,7 @@ function save_(data) {
     columnValue(data, 'Curso'),
   );
 
-  var header = ensureHeader_(sheet, data.columns);
+  var header = ensureHeader_(sheet, data.columns, data.ids);
   var dataRows = Math.max(sheet.getLastRow() - 1, 0);
   var protocolo = makeProtocol(periodo, dataRows + 1);
   var enviadoEm = stamp_();
@@ -744,7 +754,7 @@ function save_(data) {
 }
 
 /** Cabeçalho com as colunas fixas e as novas do formulário; reescreve e formata se mudou. */
-function ensureHeader_(sheet, columns) {
+function ensureHeader_(sheet, columns, ids) {
   var lastCol = Math.max(sheet.getLastColumn(), 1);
   var current = sheet.getLastRow() > 0 ? sheet.getRange(1, 1, 1, lastCol).getValues()[0] : [];
   current = current.filter(function (c) {
@@ -755,7 +765,177 @@ function ensureHeader_(sheet, columns) {
     sheet.getRange(1, 1, 1, header.length).setValues([header]);
     styleHeader_(sheet, header.length);
   }
+  if (Array.isArray(ids) && Array.isArray(columns) && ids.length === columns.length) {
+    var byCol = {};
+    columns.forEach(function (c, i) {
+      if (typeof ids[i] === 'string' && ids[i]) byCol[c] = ids[i];
+    });
+    annotateHeader_(sheet, header, byCol);
+  }
   return header;
+}
+
+/* ---------- Cabeçalho ligado às perguntas (nota em cada célula do cabeçalho) ---------- */
+
+/**
+ * Perguntas cuja coluna o sistema lê pelo nome: renomear o cabeçalho muda o texto no site, mas o
+ * cabeçalho volta ao nome de antes.
+ */
+var FIXED_FIELD_IDS = [
+  'aluno_cpf',
+  'aluno_nascimento',
+  'modalidade',
+  'curso',
+  'aluno_nome',
+  'end_cep',
+  'end_bairro',
+  'end_uf',
+  'end_cidade',
+  'aluno_sexo',
+  'aluno_cor',
+  'renda',
+  'em_tipo',
+];
+var SYSTEM_HEADER = FIXED_COLUMNS.concat(['Ano de ingresso']);
+
+/** Nota do cabeçalho: explica o que acontece ao mudar e guarda a pergunta e o nome certo. */
+function headerNote(id, col) {
+  var tail = (id ? '\n[id=' + id + ']' : '') + '\n[coluna=' + col + ']';
+  if (!id) return 'Coluna do sistema: se mudar o nome, ele volta sozinho.' + tail;
+  if (id === 'consentimento' || id.indexOf(':') >= 0)
+    return 'Coluna do formulário: mude pelo painel (aba Formulário).' + tail;
+  if (FIXED_FIELD_IDS.indexOf(id) >= 0)
+    return 'Mudar este nome muda o texto da pergunta no site; a coluna volta a este nome (o sistema lê por ele).' + tail;
+  return 'Mudar este nome muda o texto da pergunta no site (e o painel registra quem mudou).' + tail;
+}
+
+function parseNote(note) {
+  var c = /\[coluna=([^\]]*)\]/.exec(String(note || ''));
+  if (!c) return null;
+  var i = /\[id=([^\]]+)\]/.exec(String(note));
+  return { id: i ? i[1] : '', col: c[1] };
+}
+
+/** Escreve as notas que faltam ou mudaram (uma leitura e, se preciso, uma escrita). */
+function annotateHeader_(sheet, header, idByCol) {
+  if (!header.length) return;
+  var range = sheet.getRange(1, 1, 1, header.length);
+  var notes = range.getNotes()[0];
+  var changed = false;
+  var out = header.map(function (col, i) {
+    var old = String(notes[i] || '');
+    var p = parseNote(old);
+    var want = old;
+    if (SYSTEM_HEADER.indexOf(col) >= 0) want = headerNote('', col);
+    else if (idByCol[col]) want = headerNote(idByCol[col], col);
+    else if (p && p.id && p.col === col) want = headerNote(p.id, col);
+    if (want !== old) changed = true;
+    return want;
+  });
+  if (changed) range.setNotes([out]);
+}
+
+/**
+ * Alguém mudou o cabeçalho de uma aba de período. Pergunta do formulário: o texto dela no site
+ * muda (versão nova na aba Formulário, com quem mudou). Coluna que o sistema lê: o site muda e o
+ * nome volta. Coluna do sistema, cabeçalho apagado ou nome repetido: o nome volta.
+ */
+function onHeaderEdit_(e) {
+  var sheet = e.range.getSheet();
+  var c0 = e.range.getColumn();
+  var nc = e.range.getNumColumns();
+  var cells = sheet.getRange(1, c0, 1, nc);
+  var values = cells.getValues()[0];
+  var notes = cells.getNotes()[0];
+  var lastCol = Math.max(sheet.getLastColumn(), c0 + nc - 1);
+  var header = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(String);
+  var avisos = [];
+  var mudancas = [];
+  values.forEach(function (v, i) {
+    var p = parseNote(notes[i]);
+    if (!p) return;
+    var novo = String(v == null ? '' : v).trim();
+    if (novo === p.col) return;
+    var cell = sheet.getRange(1, c0 + i);
+    var volta = function (msg) {
+      cell.setValue(p.col);
+      avisos.push(msg);
+    };
+    if (!novo) return volta('“' + p.col + '” voltou: para tirar a pergunta, use o ✕ no painel (aba Formulário).');
+    if (!p.id || p.id === 'consentimento' || p.id.indexOf(':') >= 0)
+      return volta('“' + p.col + '” voltou: essa coluna se muda pelo painel.');
+    var repetido = header.some(function (h, j) {
+      return j !== c0 + i - 1 && h === novo;
+    });
+    if (repetido || SYSTEM_HEADER.indexOf(novo) >= 0) return volta('“' + p.col + '” voltou: já existe uma coluna “' + novo + '”.');
+    mudancas.push({ id: p.id, de: p.col, para: novo });
+    if (FIXED_FIELD_IDS.indexOf(p.id) >= 0) {
+      cell.setValue(p.col);
+      avisos.push('No site, a pergunta agora é “' + novo + '”. A coluna continua “' + p.col + '”: o sistema lê por ela.');
+    } else cell.setNote(headerNote(p.id, novo));
+  });
+  if (mudancas.length) {
+    var email = '';
+    try {
+      email = e.user && e.user.getEmail ? e.user.getEmail() : '';
+    } catch (err) {
+      email = '';
+    }
+    withLock_(function () {
+      var made = ensureSheets_();
+      publishFromSheet_(made, mudancas, email);
+      // A mesma coluna nas abas dos outros anos acompanha.
+      renameColumns_(
+        made,
+        mudancas
+          .filter(function (m) {
+            return FIXED_FIELD_IDS.indexOf(m.id) < 0;
+          })
+          .map(function (m) {
+            return { de: m.de, para: m.para };
+          }),
+      );
+    });
+    avisos.push('O formulário do site foi atualizado.');
+  }
+  if (avisos.length) {
+    try {
+      sheet.getParent().toast(avisos.join(' '), 'Formulário', 8);
+    } catch (err) {
+      /* sem aviso na tela */
+    }
+  }
+}
+
+/** Versão nova do formulário com os textos mudados pelo cabeçalho da planilha. */
+function publishFromSheet_(made, mudancas, email) {
+  var sheet = made.formulario;
+  if (sheet.getLastRow() === 0) setupForm_(sheet);
+  var atual = readForm_(sheet);
+  var ov = null;
+  try {
+    ov = atual && atual.dados ? JSON.parse(atual.dados) : null;
+  } catch (err) {
+    ov = null;
+  }
+  if (!ov || ov.v !== 1 || !ov.fields) ov = { v: 1, steps: [], fields: {} };
+  mudancas.forEach(function (m) {
+    var f = ov.fields[m.id] || {};
+    f.label = m.para;
+    ov.fields[m.id] = f;
+  });
+  var json = JSON.stringify(ov);
+  if (json.length > MAX_FORM_JSON) return;
+  var versao = atual ? atual.versao : 0;
+  var resumo = mudancas
+    .map(function (m) {
+      return 'mudou pela planilha a pergunta “' + m.de + '” para “' + m.para + '”';
+    })
+    .join('; ');
+  sheet
+    .getRange(sheet.getLastRow() + 1, 1, 1, FORM_COLUMNS.length)
+    .setNumberFormat('@')
+    .setValues([[String(versao + 1), stamp_(), safeCell('Planilha' + (email ? ' (' + email + ')' : '')), safeCell(resumo), json]]);
 }
 
 function cancelPrevious_(sheet, header, cpf, newRow, protocolo) {
@@ -1391,6 +1571,19 @@ function publishForm_(made, session, data) {
     .setNumberFormat('@')
     .setValues([[String(versao + 1), stamp_(), safeCell(por), safeCell(resumo), ok.json]]);
   renameColumns_(made, data.renomear);
+  // Liga cada cabeçalho à pergunta dele (para mudar o nome na planilha mudar o site).
+  if (Array.isArray(data.colunas)) {
+    var byCol = {};
+    data.colunas.forEach(function (c) {
+      if (Array.isArray(c) && typeof c[0] === 'string' && typeof c[1] === 'string') byCol[c[1]] = c[0];
+    });
+    made.periods.forEach(function (name) {
+      var sh = made.byName[name];
+      var lastCol = sh.getLastColumn();
+      if (sh.getLastRow() < 1 || lastCol < 1) return;
+      annotateHeader_(sh, sh.getRange(1, 1, 1, lastCol).getValues()[0].map(String), byCol);
+    });
+  }
   return { status: 'ok', versao: versao + 1 };
 }
 
@@ -1409,7 +1602,10 @@ function renameColumns_(made, list) {
       var i = header.indexOf(r.de);
       if (i < 0 || header.indexOf(r.para) >= 0) return;
       header[i] = r.para;
-      sheet.getRange(1, i + 1).setValue(safeCell(r.para));
+      var cell = sheet.getRange(1, i + 1);
+      cell.setValue(safeCell(r.para));
+      var p = parseNote(cell.getNote());
+      if (p && p.id) cell.setNote(headerNote(p.id, r.para));
       n++;
     });
   });
@@ -1911,6 +2107,8 @@ if (typeof module !== 'undefined') {
   module.exports = {
     isValidCpf: isValidCpf,
     checkFormJson: checkFormJson,
+    headerNote: headerNote,
+    parseNote: parseNote,
     validatePayload: validatePayload,
     safeCell: safeCell,
     mergeHeader: mergeHeader,

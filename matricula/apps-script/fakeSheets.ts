@@ -23,6 +23,8 @@ const colNumber = (letters: string) =>
 
 export class FakeSheet {
   grid: Cell[][] = [];
+  /** Notas das células ("linha,coluna" → texto). */
+  notes = new Map<string, string>();
   stats = { calls: 0, cellsRead: 0, clear: 0, clearContents: 0 };
   constructor(
     public name: string,
@@ -129,6 +131,24 @@ function makeRange(sheet: FakeSheet, r: number, c: number, nr: number, nc: numbe
       sheet.put(r, c, v);
       return proxy;
     },
+    getNotes: () =>
+      Array.from({ length: nr }, (_, i) =>
+        Array.from({ length: nc }, (_, j) => sheet.notes.get(`${r + i},${c + j}`) ?? ''),
+      ),
+    getNote: () => sheet.notes.get(`${r},${c}`) ?? '',
+    setNotes(v: string[][]) {
+      v.forEach((row, i) => row.forEach((x, j) => sheet.notes.set(`${r + i},${c + j}`, x)));
+      return proxy;
+    },
+    setNote(v: string) {
+      sheet.notes.set(`${r},${c}`, v);
+      return proxy;
+    },
+    getSheet: () => sheet,
+    getRow: () => r,
+    getColumn: () => c,
+    getNumRows: () => nr,
+    getNumColumns: () => nc,
   };
   // Qualquer outro método (formatação) devolve o próprio intervalo, para encadear.
   const proxy: typeof api & Record<string, unknown> = new Proxy(api, {
@@ -145,6 +165,8 @@ export interface Env {
   geocodes: string[];
   doPost: (body: object) => Record<string, unknown>;
   setup: () => void;
+  /** Alguém digita na planilha: grava o valor e roda o gatilho de edição (atualizarResumo). */
+  edit: (sheet: string, row: number, col: number, value: string, user?: string) => void;
 }
 
 export interface Seed {
@@ -266,7 +288,7 @@ export function loadScript(seed: Seed = {}): Env {
   };
   const src =
     readFileSync(seed.codeFile ?? resolve(__dirname, 'Code.js'), 'utf8') +
-    '\nmodule.exports.doPost = doPost;\nmodule.exports.setup = setup;';
+    '\nmodule.exports.doPost = doPost;\nmodule.exports.setup = setup;\nmodule.exports.atualizarResumo = atualizarResumo;';
   // Cada pedido ao Apps Script roda o arquivo do zero (variáveis globais novas); a planilha, as
   // propriedades e o cache é que continuam entre um pedido e outro.
   const fresh = () => {
@@ -275,6 +297,7 @@ export function loadScript(seed: Seed = {}): Env {
     return mod.exports as unknown as {
       doPost: (e: object) => { content: string };
       setup: () => void;
+      atualizarResumo: (e: object) => void;
     };
   };
   return {
@@ -286,5 +309,16 @@ export function loadScript(seed: Seed = {}): Env {
     doPost: (body) =>
       JSON.parse(fresh().doPost({ postData: { contents: JSON.stringify(body) } }).content),
     setup: () => fresh().setup(),
+    edit: (name, row, col, value, user) => {
+      const sh = sheets.find((x) => x.name === name)!;
+      const oldValue = String(sh.at(row, col));
+      sh.put(row, col, value);
+      fresh().atualizarResumo({
+        range: sh.getRange(row, col),
+        value,
+        oldValue,
+        user: { getEmail: () => user ?? '' },
+      });
+    },
   };
 }

@@ -485,6 +485,60 @@ describe('Apps Script de ponta a ponta (planilha falsa)', () => {
     expect(env.stats.locks).toBe(0);
   });
 
+  it('cabeçalho da planilha muda o texto da pergunta no site (e volta nas colunas do sistema)', () => {
+    const env = loadScript({ matriculas: existing(1) });
+    env.setup();
+    const cols = ['Ano de ingresso', 'Modalidade', 'Curso', 'Seu nome completo', 'Data de nascimento', 'Tamanho do uniforme'];
+    const ids = ['', 'modalidade', 'curso', 'aluno_nome', 'aluno_nascimento', 'uniforme'];
+    env.doPost(envelope({ periodo: '2027', columns: cols, ids, row: ['2027', 'Integrado', 'Farmácia', 'Ana', '15/03/2010', 'M'] }));
+    const s = env.sheet('2027');
+    const col = (name: string) => (s.grid[0] as string[]).indexOf(name) + 1;
+    expect(s.notes.get(`1,${col('Tamanho do uniforme')}`)).toContain('[id=uniforme]');
+    expect(s.notes.get(`1,${col('Protocolo')}`)).toContain('Coluna do sistema');
+
+    // Pergunta comum: o cabeçalho fica e o site muda (versão nova, com quem mudou).
+    env.edit('2027', 1, col('Tamanho do uniforme'), 'Tamanho da farda', 'maria@escola.com');
+    expect(s.grid[0]).toContain('Tamanho da farda');
+    expect(s.notes.get(`1,${col('Tamanho da farda')}`)).toContain('[coluna=Tamanho da farda]');
+    let ping = env.doPost({ action: 'ping' }) as { formulario: { versao: number; dados: string } };
+    expect(ping.formulario.versao).toBe(1);
+    expect(JSON.parse(ping.formulario.dados).fields.uniforme.label).toBe('Tamanho da farda');
+    const dir = login(env);
+    const info = env.doPost({ action: 'formulario', sessao: dir }) as { historico: { por: string; resumo: string }[] };
+    expect(info.historico[0]).toMatchObject({
+      por: 'Planilha (maria@escola.com)',
+      resumo: 'mudou pela planilha a pergunta “Tamanho do uniforme” para “Tamanho da farda”',
+    });
+
+    // Coluna que o sistema lê: o site muda, o cabeçalho volta.
+    env.edit('2027', 1, col('Seu nome completo'), 'Nome do aluno');
+    expect(s.grid[0]).toContain('Seu nome completo');
+    ping = env.doPost({ action: 'ping' }) as typeof ping;
+    expect(JSON.parse(ping.formulario.dados).fields.aluno_nome.label).toBe('Nome do aluno');
+    expect(ping.formulario.versao).toBe(2);
+
+    // Coluna do sistema, cabeçalho apagado e nome repetido: volta, sem versão nova.
+    env.edit('2027', 1, col('Protocolo'), 'Número');
+    expect(s.grid[0]).toContain('Protocolo');
+    env.edit('2027', 1, col('Tamanho da farda'), '');
+    expect(s.grid[0]).toContain('Tamanho da farda');
+    env.edit('2027', 1, col('Tamanho da farda'), 'Curso');
+    expect(s.grid[0]).toContain('Tamanho da farda');
+    ping = env.doPost({ action: 'ping' }) as typeof ping;
+    expect(ping.formulario.versao).toBe(2);
+
+    // Publicar pelo painel liga os cabeçalhos às perguntas (colunas) e renomeia junto com a nota.
+    env.doPost({
+      action: 'formulario_publicar',
+      sessao: dir,
+      base: 2,
+      dados: ping.formulario.dados,
+      renomear: [{ de: 'Tamanho da farda', para: 'Farda' }],
+      colunas: [['uniforme', 'Farda']],
+    });
+    expect(s.notes.get(`1,${col('Farda')}`)).toContain('[coluna=Farda]');
+  });
+
   it('envio com período fora de hora não cria aba à toa', () => {
     const env = loadScript({ matriculas: existing(1) });
     env.doPost(envelope({ periodo: '2099' }));

@@ -63,6 +63,12 @@ Só a direção. A aba mostra **Editar formulário Integrado** e **Editar formul
 - **Duas pessoas ao mesmo tempo:** quem publica depois é avisado e escolhe entre ver a versão nova ou publicar por cima.
 - **Planilha:** mudou o texto da pergunta, a coluna muda de nome junto, em todas as abas de ano, e as respostas continuam nela. Pergunta nova ganha coluna nova. As colunas que o sistema e os gráficos leem (Data de nascimento, Curso, Bairro, Cidade e Estado do endereço, nome, Sexo, Cor ou raça, Renda, Essa escola era) mantêm o nome, para nada quebrar.
 
+**E pela planilha:** mudar o nome de uma coluna (o cabeçalho) de uma aba de ano muda o texto da pergunta no site. Vira uma versão nova no Histórico, como "Planilha (e-mail de quem mexeu)", e a mesma coluna é renomeada nas abas dos outros anos.
+
+- Nas colunas que o sistema lê, o texto no site muda, mas o cabeçalho volta ao nome de antes.
+- Nas colunas do sistema (Protocolo, Status, CPF do aluno…), num cabeçalho apagado ou num nome repetido, o nome volta sozinho e aparece um aviso no canto da planilha.
+- Cada cabeçalho tem uma nota (passe o mouse) que diz a pergunta ligada a ele. A ligação nasce no primeiro envio de cada aba, ou ao publicar pelo painel.
+
 Como funciona: o formulário "de fábrica" está no código (`src/lib/schema.ts`). A planilha guarda só o que mudou (`src/lib/formEdit.ts`), na aba escondida **Formulário**, uma linha por versão. O site lê a versão atual ao abrir; ela fica guardada no aparelho para abrir rápido na próxima vez.
 
 ## Gráficos do painel
