@@ -433,6 +433,58 @@ describe('Apps Script de ponta a ponta (planilha falsa)', () => {
     expect(s.grid[1][(s.grid[0] as string[]).indexOf('Ano de ingresso')]).toBe(prox);
   });
 
+  it('formulário editado: só a direção publica, com histórico, conflito, colunas renomeadas e ping', () => {
+    const env = loadScript({ matriculas: existing(2) });
+    env.setup();
+    const dir = login(env);
+    env.doPost({ action: 'usuario_add', sessao: dir, nome: 'Maria', login: 'maria', papel: 'coordenacao', senha: 'senha1234' });
+    const coord = login(env, 'maria', 'senha1234');
+    const dados = JSON.stringify({ v: 1, steps: [], fields: { curso: { label: 'Qual curso?' } } });
+    expect(env.doPost({ action: 'formulario', sessao: coord })).toEqual({ status: 'sem_permissao' });
+    expect(env.doPost({ action: 'formulario_publicar', sessao: coord, dados, base: 0 })).toEqual({ status: 'sem_permissao' });
+    expect(env.doPost({ action: 'formulario', sessao: dir })).toMatchObject({ status: 'ok', versao: 0, dados: '', historico: [] });
+    expect(env.doPost({ action: 'formulario_publicar', sessao: dir, dados: '{quebrado', base: 0 })).toMatchObject({ status: 'erro' });
+
+    const r = env.doPost({
+      action: 'formulario_publicar',
+      sessao: dir,
+      dados,
+      base: 0,
+      resumo: 'mudou a pergunta “Curso” para “Qual curso?”',
+      renomear: [
+        { de: 'Seu nome completo', para: 'Nome do aluno' },
+        { de: 'Protocolo', para: 'X' }, // coluna do sistema não muda
+      ],
+    }) as { status: string; versao: number; painel: { formulario: { versao: number; dados: string } } };
+    expect(r).toMatchObject({ status: 'ok', versao: 1 });
+    expect(r.painel.formulario).toEqual({ versao: 1, dados });
+    const head = env.sheet('2026').grid[0] as string[];
+    expect(head).toContain('Nome do aluno');
+    expect(head).not.toContain('Seu nome completo');
+    expect(head).toContain('Protocolo');
+
+    // Outra pessoa abriu o editor na versão 0: é avisada em vez de apagar a mudança.
+    expect(env.doPost({ action: 'formulario_publicar', sessao: dir, dados, base: 0 })).toMatchObject({
+      status: 'conflito',
+      versao: 1,
+      por: 'Direção (admin)',
+    });
+    expect(env.doPost({ action: 'formulario_publicar', sessao: dir, dados: '{"v":1,"steps":[],"fields":{}}', base: 0, forcar: true })).toMatchObject({
+      status: 'ok',
+      versao: 2,
+    });
+    const info = env.doPost({ action: 'formulario', sessao: dir }) as { versao: number; historico: { versao: number; por: string; resumo: string }[] };
+    expect(info.versao).toBe(2);
+    expect(info.historico.map((h) => h.versao)).toEqual([2, 1]);
+    expect(info.historico[1]).toMatchObject({ por: 'Direção (admin)', resumo: 'mudou a pergunta “Curso” para “Qual curso?”' });
+    expect(env.doPost({ action: 'formulario_versao', sessao: dir, versao: 1 })).toMatchObject({ status: 'ok', dados });
+
+    // O site do aluno recebe a versão atual no ping, sem entrar na fila.
+    env.stats.locks = 0;
+    expect(env.doPost({ action: 'ping' })).toMatchObject({ formulario: { versao: 2, dados: '{"v":1,"steps":[],"fields":{}}' } });
+    expect(env.stats.locks).toBe(0);
+  });
+
   it('envio com período fora de hora não cria aba à toa', () => {
     const env = loadScript({ matriculas: existing(1) });
     env.doPost(envelope({ periodo: '2099' }));

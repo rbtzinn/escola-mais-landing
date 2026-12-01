@@ -1,6 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { FORMULARIOS } from '@/config';
 import * as adminApi from '@/lib/adminApi';
 import AdminApp from './AdminApp';
 
@@ -56,7 +57,10 @@ beforeEach(() => {
   localStorage.clear();
   api = vi.spyOn(adminApi, 'api');
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  FORMULARIOS.Integrado.appsScriptUrl = '';
+});
 
 const entrar = async (
   user: ReturnType<typeof userEvent.setup>,
@@ -260,6 +264,62 @@ describe('painel administrativo', () => {
     expect(await screen.findByRole('heading', { name: 'Diploma' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'código SISTEC' }));
     expect(screen.getByLabelText('Código SISTEC')).toHaveFocus();
+  });
+
+  it('aba Formulário: clica na pergunta, muda o texto, exclui, restaura e publica', async () => {
+    const user = userEvent.setup();
+    FORMULARIOS.Integrado.appsScriptUrl = 'https://planilha.teste/exec';
+    await entrar(user);
+    const base = api.getMockImplementation()!;
+    api.mockImplementation(async (action: string, body: object, ...rest: unknown[]) => {
+      if (action === 'formulario') return { status: 'ok', versao: 0, dados: '', historico: [] };
+      if (action === 'formulario_publicar') return { status: 'ok', versao: 1 };
+      return base(action, body, ...rest);
+    });
+    const nav = screen.getByRole('navigation', { name: 'Seções do painel' });
+    await user.click(within(nav).getByRole('button', { name: 'Formulário' }));
+    await user.click(screen.getByRole('button', { name: /Editar formulário Integrado/ }));
+    const card = await screen.findByRole('button', { name: /^Escolha uma.*Tamanho do uniforme/ });
+    await user.click(card);
+    const texto = screen.getByLabelText('Pergunta');
+    await user.clear(texto);
+    await user.type(texto, 'Tamanho da farda');
+    expect(
+      screen.getByText(
+        /a coluna “Tamanho do uniforme” da planilha passa a se chamar “Tamanho da farda”/,
+      ),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Pronto' }));
+
+    // Excluir e restaurar.
+    await user.click(screen.getByRole('button', { name: 'Excluir “Tipo de moradia”' }));
+    expect(screen.queryByRole('button', { name: 'Excluir “Tipo de moradia”' })).toBeNull();
+    await user.click(screen.getByText('Excluídas desta etapa (1)'));
+    await user.click(screen.getByRole('button', { name: 'Restaurar' }));
+
+    // Pergunta protegida: sem ✕.
+    expect(screen.queryByRole('button', { name: 'Excluir “Seu CPF”' })).toBeNull();
+
+    // No celular aparece também o botão flutuante; os dois abrem a confirmação.
+    await user.click(screen.getAllByRole('button', { name: 'Publicar (1)' })[0]);
+    expect(
+      screen.getByText('Mudou a pergunta “Tamanho do uniforme” para “Tamanho da farda”'),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Sim, publicar' }));
+    await waitFor(() =>
+      expect(api).toHaveBeenCalledWith(
+        'formulario_publicar',
+        expect.objectContaining({
+          base: 0,
+          renomear: [{ de: 'Tamanho do uniforme', para: 'Tamanho da farda' }],
+          resumo: 'mudou a pergunta “Tamanho do uniforme” para “Tamanho da farda”',
+        }),
+        's',
+        expect.anything(),
+        expect.anything(),
+      ),
+    );
+    expect(await screen.findByText(/Publicado \(versão 1\)/)).toBeInTheDocument();
   });
 
   it('sessão vencida volta para o login', async () => {

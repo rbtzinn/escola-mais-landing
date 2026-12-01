@@ -28,6 +28,8 @@ export interface PanelData {
   periodo: { inicio: string; fim: string };
   /** Ano ou semestre em que as matrículas entram (aba Config); vazio: o padrão do site. */
   periodo_matricula?: string;
+  /** Formulário editado no painel (última versão publicada), ou null: o de fábrica. */
+  formulario?: { versao: number; dados: string } | null;
   aprovados?: { cpf: string; nasc: string; nome: string; modalidade: string; curso: string }[];
   excecoes?: Exception[];
   usuarios?: { nome: string; login: string; papel: Role; ativo: boolean }[];

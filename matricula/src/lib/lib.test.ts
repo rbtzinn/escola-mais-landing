@@ -281,18 +281,30 @@ describe('planilha, rascunho e envio', () => {
     expect(await submitMatricula('', payload)).toEqual({ status: 'sem_configuracao' });
   });
   it('aquecimento: manda só um ping, sem dados, devolve o ano do painel e ignora falhas', async () => {
-    const ok = vi.fn(() => json({ status: 'ok', periodo: '2028' }));
-    expect(await warmUp('https://x', ok as unknown as typeof fetch)).toBe('2028');
+    const ok = vi.fn(() =>
+      json({ status: 'ok', periodo: '2028', formulario: { versao: 2, dados: '{"v":1}' } }),
+    );
+    expect(await warmUp('https://x', ok as unknown as typeof fetch)).toEqual({
+      periodo: '2028',
+      formulario: { versao: 2, dados: '{"v":1}' },
+    });
     expect(ok).toHaveBeenCalledTimes(1);
     expect(
       JSON.parse((ok.mock.calls[0] as unknown as [string, RequestInit])[1].body as string),
     ).toEqual({ action: 'ping' });
     const old = vi.fn(() => json({ status: 'ok' }));
-    expect(await warmUp('https://x', old as unknown as typeof fetch)).toBe('');
+    // Planilha sem formulário editado: vale o de fábrica (versão 0).
+    expect(await warmUp('https://x', old as unknown as typeof fetch)).toEqual({
+      periodo: '',
+      formulario: { versao: 0, dados: '' },
+    });
     const down = vi.fn(() => Promise.reject(new Error('rede')));
-    expect(await warmUp('https://x', down as unknown as typeof fetch)).toBe('');
+    expect(await warmUp('https://x', down as unknown as typeof fetch)).toEqual({
+      periodo: '',
+      formulario: null,
+    });
     const none = vi.fn();
-    expect(await warmUp('', none as unknown as typeof fetch)).toBe('');
+    expect((await warmUp('', none as unknown as typeof fetch)).formulario).toBeNull();
     expect(none).not.toHaveBeenCalled();
   });
   it('conferência do começo (período) e mensagens', async () => {

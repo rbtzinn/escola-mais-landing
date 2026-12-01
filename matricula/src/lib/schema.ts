@@ -1,7 +1,23 @@
-import type { Config } from '@/config';
+import type { Config, Modalidade } from '@/config';
 
 /** Respostas do formulário: texto, ou lista para as perguntas de marcar várias. */
 export type Values = Record<string, string | string[]>;
+
+/**
+ * Regra simples "aparece quando": a resposta de `field` é uma de `values` (nas de marcar
+ * várias, quando marcou alguma delas). Editável no painel (aba Formulário).
+ */
+export interface Cond {
+  field: string;
+  values: string[];
+}
+
+/** A regra vale para estas respostas? */
+export function condOk(c: Cond, v: Values): boolean {
+  const a = v[c.field];
+  if (Array.isArray(a)) return a.some((x) => c.values.includes(x));
+  return typeof a === 'string' && c.values.includes(a);
+}
 
 export type FieldKind =
   | 'text'
@@ -43,8 +59,16 @@ export interface Field {
   rows?: string[];
   /** Para 'city': o campo de estado que filtra as cidades. */
   ufField?: string;
-  /** Mostra só quando a condição vale. Campo escondido não é validado nem enviado. */
+  /** Mostra só quando a regra vale ("se escolher X, abre esta"). Escondido não é validado nem enviado. */
+  when?: Cond;
+  /** Condição em código (ex.: idade, outro campo preenchido), além de `when`. */
   showIf?: (v: Values) => boolean;
+  /** A condição em código, em português, para o editor do painel. */
+  rule?: string;
+  /** A obrigatoriedade em código, em português (ex.: "Obrigatória só para menores de 18 anos"). */
+  requiredRule?: string;
+  /** Nome fixo da coluna na planilha (o sistema lê por ele); sem ele, a coluna é o texto da pergunta. */
+  column?: string;
   /** Para datas: não pode ser antes desta outra data (ex.: expedição do RG depois do nascimento). */
   afterField?: string;
   /** Para CPFs: não pode ser igual a estes outros CPFs. */
@@ -58,8 +82,17 @@ export interface Field {
 
 export interface Step {
   id: string;
+  /**
+   * Etapa só desta modalidade. Fica nos dois (a planilha do Integrado guarda matrículas antigas
+   * do Subsequente, e o diploma delas precisa dessas colunas), mas o editor do outro não mostra.
+   */
+  only?: Modalidade;
+  /** Etapa só aparece quando a regra vale. */
+  when?: Cond;
   /** Etapa só aparece quando a condição vale (ex.: responsável só para menores). */
   showIf?: (v: Values) => boolean;
+  /** A condição em código, em português, para o editor do painel. */
+  rule?: string;
   title: string;
   /** Título curto para a barra de etapas. */
   short: string;
@@ -146,25 +179,26 @@ export function rendaOptions(salario: number): string[] {
 function family(
   prefix: string,
   who: string,
-  show: (v: Values) => boolean,
+  show: Cond,
   extra: Field[] = [],
   /** Os dados além do nome são obrigatórios? (mãe e pai: só para menores de idade). */
-  req: (v: Values) => boolean = () => true,
+  req?: { fn: (v: Values) => boolean; rule: string },
   /** Quando pedir o nome (mãe e pai: também se falecidos, porque vai para o diploma). */
-  showName: (v: Values) => boolean = show,
+  showName: Cond = show,
 ): Field[] {
+  const r = req ? { required: req.fn, requiredRule: req.rule } : {};
   return [
-    { id: `${prefix}_nome`, label: `Nome completo ${who}`, kind: 'name', showIf: showName, autoComplete: 'off' },
+    { id: `${prefix}_nome`, label: `Nome completo ${who}`, kind: 'name', when: showName, autoComplete: 'off' },
     ...extra,
     {
       id: `${prefix}_cpf`,
       label: `CPF ${who}`,
       kind: 'cpf',
-      required: req,
-      showIf: show,
+      ...r,
+      when: show,
       differentFrom: ['aluno_cpf', 'mae_cpf', 'pai_cpf'].filter((id) => id !== `${prefix}_cpf`),
     },
-    { id: `${prefix}_rg`, label: `RG ${who}`, kind: 'rg', required: false, showIf: show },
+    { id: `${prefix}_rg`, label: `RG ${who}`, kind: 'rg', required: false, when: show },
     {
       id: `${prefix}_rg_orgao`,
       label: `Órgão expedidor do RG ${who}`,
@@ -172,23 +206,25 @@ function family(
       options: ORGAOS,
       other: true,
       required: false,
-      showIf: (v) => show(v) && !!str(v, `${prefix}_rg`),
+      when: show,
+      showIf: (v) => !!str(v, `${prefix}_rg`),
+      rule: `Só depois de preencher o RG ${who}.`,
     },
-    { id: `${prefix}_celular`, label: `Celular (WhatsApp) ${who}`, kind: 'cellphone', required: req, showIf: show },
-    { id: `${prefix}_email`, label: `E-mail ${who}`, kind: 'email', required: false, showIf: show },
-    { id: `${prefix}_escolaridade`, label: `Escolaridade ${who}`, kind: 'select', options: ESCOLARIDADE, required: req, showIf: show },
-    { id: `${prefix}_profissao`, label: `Profissão ${who}`, kind: 'text', required: req, showIf: show, placeholder: 'Ex.: cozinheira, pedreiro, do lar' },
+    { id: `${prefix}_celular`, label: `Celular (WhatsApp) ${who}`, kind: 'cellphone', ...r, when: show },
+    { id: `${prefix}_email`, label: `E-mail ${who}`, kind: 'email', required: false, when: show },
+    { id: `${prefix}_escolaridade`, label: `Escolaridade ${who}`, kind: 'select', options: ESCOLARIDADE, ...r, when: show },
+    { id: `${prefix}_profissao`, label: `Profissão ${who}`, kind: 'text', ...r, when: show, placeholder: 'Ex.: cozinheira, pedreiro, do lar' },
   ];
 }
 
-const maeViva = (v: Values) => str(v, 'mae_situacao') === 'Viva';
-const paiVivo = (v: Values) => str(v, 'pai_situacao') === 'Vivo';
-const maeConsta = (v: Values) => maeViva(v) || str(v, 'mae_situacao') === 'Falecida';
-const paiConsta = (v: Values) => paiVivo(v) || str(v, 'pai_situacao') === 'Falecido';
-const outraPessoa = (v: Values) => str(v, 'resp_quem') === 'Outra pessoa';
-const brasil = (v: Values) => str(v, 'nasc_pais') === 'Brasil';
+const SO_MENOR = { fn: (v: Values) => !adulto(v), rule: 'Obrigatória só para menores de 18 anos.' };
+const outraPessoa: Cond = { field: 'resp_quem', values: ['Outra pessoa'] };
+const filled = (id: string) => (v: Values) => !!str(v, id);
 
-/** As etapas do formulário. Também definem as colunas da planilha, na mesma ordem. */
+/**
+ * As etapas do formulário de fábrica (o que o painel edita por cima, na aba Formulário). Também
+ * definem as colunas da planilha, na mesma ordem.
+ */
 export function buildSteps(config: Config): Step[] {
   const steps = allSteps(config);
   return config.modalidade === 'Subsequente' ? forSubsequente(steps) : steps;
@@ -335,10 +371,18 @@ function allSteps(config: Config): Step[] {
           id: 'nasc_pais_outro',
           label: 'Qual país?',
           kind: 'text',
-          showIf: (v) => str(v, 'nasc_pais') === 'Outro país',
+          when: { field: 'nasc_pais', values: ['Outro país'] },
         },
-        { id: 'nasc_uf', label: 'Estado', kind: 'uf', clears: ['nasc_cidade'], showIf: brasil },
-        { id: 'nasc_cidade', label: 'Cidade', kind: 'city', ufField: 'nasc_uf', showIf: (v) => brasil(v) && !!str(v, 'nasc_uf') },
+        { id: 'nasc_uf', label: 'Estado', kind: 'uf', clears: ['nasc_cidade'], when: { field: 'nasc_pais', values: ['Brasil'] } },
+        {
+          id: 'nasc_cidade',
+          label: 'Cidade',
+          kind: 'city',
+          ufField: 'nasc_uf',
+          when: { field: 'nasc_pais', values: ['Brasil'] },
+          showIf: filled('nasc_uf'),
+          rule: 'Só depois de escolher o estado.',
+        },
       ],
     },
     {
@@ -346,12 +390,13 @@ function allSteps(config: Config): Step[] {
       title: 'Seu ensino médio',
       short: 'Ensino médio',
       description: 'O curso subsequente é para quem já terminou o ensino médio.',
+      only: 'Subsequente',
       showIf: subsequente,
       fields: [
         { id: 'em_escola', label: 'Escola onde terminou o ensino médio', kind: 'text' },
         { id: 'em_tipo', label: 'Essa escola era', kind: 'choice', options: ['Pública', 'Particular', 'Pública e particular'], hint: 'Do 1º ao 3º ano do ensino médio.' },
         { id: 'em_uf', label: 'Estado da escola', kind: 'uf', clears: ['em_cidade'] },
-        { id: 'em_cidade', label: 'Cidade da escola', kind: 'city', ufField: 'em_uf', showIf: (v) => !!str(v, 'em_uf') },
+        { id: 'em_cidade', label: 'Cidade da escola', kind: 'city', ufField: 'em_uf', showIf: filled('em_uf'), rule: 'Só depois de escolher o estado.' },
         {
           id: 'em_ano',
           label: 'Ano em que terminou',
@@ -365,11 +410,12 @@ function allSteps(config: Config): Step[] {
       title: 'Seu ensino fundamental',
       short: 'Fundamental',
       description: 'Esses dados vão para o seu diploma: escreva o nome da escola como está no histórico.',
+      only: 'Integrado',
       showIf: integrado,
       fields: [
         { id: 'ef_escola', label: 'Escola onde terminou o ensino fundamental', kind: 'text', placeholder: 'Ex.: Escola Municipal Maria da Silva' },
         { id: 'ef_uf', label: 'Estado da escola do fundamental', kind: 'uf', clears: ['ef_cidade'] },
-        { id: 'ef_cidade', label: 'Cidade da escola do fundamental', kind: 'city', ufField: 'ef_uf', showIf: (v) => !!str(v, 'ef_uf') },
+        { id: 'ef_cidade', label: 'Cidade da escola do fundamental', kind: 'city', ufField: 'ef_uf', showIf: filled('ef_uf'), rule: 'Só depois de escolher o estado.' },
         {
           id: 'ef_ano',
           label: 'Ano em que terminou o ensino fundamental',
@@ -411,12 +457,12 @@ function allSteps(config: Config): Step[] {
           id: 'saude_deficiencia_qual',
           label: 'Qual?',
           kind: 'text',
-          showIf: (v) => str(v, 'saude_deficiencia') === 'Sim',
+          when: { field: 'saude_deficiencia', values: ['Sim'] },
         },
         { id: 'saude_alergia', label: 'Tem alergia a algum remédio?', kind: 'choice', options: ['Não', 'Sim'] },
-        { id: 'saude_alergia_qual', label: 'A qual remédio?', kind: 'text', showIf: (v) => str(v, 'saude_alergia') === 'Sim' },
+        { id: 'saude_alergia_qual', label: 'A qual remédio?', kind: 'text', when: { field: 'saude_alergia', values: ['Sim'] } },
         { id: 'saude_medicacao', label: 'Usa medicação controlada?', kind: 'choice', options: ['Não', 'Sim'] },
-        { id: 'saude_medicacao_qual', label: 'Qual medicação?', kind: 'text', showIf: (v) => str(v, 'saude_medicacao') === 'Sim' },
+        { id: 'saude_medicacao_qual', label: 'Qual medicação?', kind: 'text', when: { field: 'saude_medicacao', values: ['Sim'] } },
         { id: 'uniforme', label: 'Tamanho do uniforme', kind: 'choice', options: ['PP', 'P', 'M', 'G', 'GG', 'XG'] },
         {
           id: 'mora_com',
@@ -438,7 +484,10 @@ function allSteps(config: Config): Step[] {
       short: 'Mãe',
       fields: [
         { id: 'mae_situacao', label: 'Sua mãe', kind: 'choice', options: ['Viva', 'Falecida', 'Não consta na certidão'] },
-        ...family('mae', 'da mãe', maeViva, [], menor, maeConsta),
+        ...family('mae', 'da mãe', { field: 'mae_situacao', values: ['Viva'] }, [], SO_MENOR, {
+          field: 'mae_situacao',
+          values: ['Viva', 'Falecida'],
+        }),
       ],
     },
     {
@@ -447,7 +496,10 @@ function allSteps(config: Config): Step[] {
       short: 'Pai',
       fields: [
         { id: 'pai_situacao', label: 'Seu pai', kind: 'choice', options: ['Vivo', 'Falecido', 'Não consta na certidão'] },
-        ...family('pai', 'do pai', paiVivo, [], menor, paiConsta),
+        ...family('pai', 'do pai', { field: 'pai_situacao', values: ['Vivo'] }, [], SO_MENOR, {
+          field: 'pai_situacao',
+          values: ['Vivo', 'Falecido'],
+        }),
       ],
     },
     {
@@ -455,6 +507,7 @@ function allSteps(config: Config): Step[] {
       title: 'Responsável pela matrícula',
       short: 'Responsável',
       showIf: menor,
+      rule: 'Só para menores de 18 anos.',
       description: 'Quem responde por você na escola.',
       fields: [
         {
@@ -464,7 +517,7 @@ function allSteps(config: Config): Step[] {
           options: ['Mãe', 'Pai', 'Outra pessoa'],
         },
         ...family('resp', 'do responsável', outraPessoa, [
-          { id: 'resp_parentesco', label: 'Parentesco', kind: 'text', showIf: outraPessoa, placeholder: 'Ex.: avó, tia, padrasto' },
+          { id: 'resp_parentesco', label: 'Parentesco', kind: 'text', when: outraPessoa, placeholder: 'Ex.: avó, tia, padrasto' },
         ]),
       ],
     },
@@ -482,7 +535,7 @@ function allSteps(config: Config): Step[] {
         { id: 'atividade_fisica', label: 'Que atividade física você faz fora da escola?', kind: 'multi', options: ['Nenhuma', 'Natação', 'Academia', 'Vôlei', 'Futebol', 'Judô'], exclusive: 'Nenhuma', other: true },
         { id: 'renda', label: 'Renda da família por mês', kind: 'choice', options: rendaOptions(config.salarioMinimo), hint: `Salário mínimo usado: ${brl(config.salarioMinimo)}.` },
         { id: 'beneficio', label: 'Sua família recebe algum benefício social?', kind: 'choice', options: ['Não', 'Sim'] },
-        { id: 'beneficio_qual', label: 'Qual benefício?', kind: 'text', showIf: (v) => str(v, 'beneficio') === 'Sim', placeholder: 'Ex.: Bolsa Família, BPC' },
+        { id: 'beneficio_qual', label: 'Qual benefício?', kind: 'text', when: { field: 'beneficio', values: ['Sim'] }, placeholder: 'Ex.: Bolsa Família, BPC' },
         { id: 'computador', label: 'Tem computador em casa?', kind: 'choice', options: ['Sim', 'Não'] },
         { id: 'internet', label: 'Tem acesso à internet?', kind: 'choice', options: ['Sim', 'Não'] },
       ],
@@ -546,17 +599,19 @@ function allSteps(config: Config): Step[] {
         { id: 'pensa_futuro', label: 'Você pensa no seu futuro?', kind: 'choice', options: ['Sim', 'Às vezes', 'Não'], required: false },
         { id: 'quer_ser', label: 'O que você quer ser no futuro?', kind: 'text' },
         { id: 'superior', label: 'Pretende fazer faculdade?', kind: 'choice', options: ['Sim', 'Não', 'Ainda não sei'] },
-        { id: 'superior_area', label: 'Em qual área?', kind: 'text', showIf: (v) => str(v, 'superior') === 'Sim' },
+        { id: 'superior_area', label: 'Em qual área?', kind: 'text', when: { field: 'superior', values: ['Sim'] } },
       ],
     },
   ];
 }
 
 /** O campo aparece agora? (sem condição, sempre). */
-export const isVisible = (f: Field, v: Values) => !f.showIf || f.showIf(v);
+export const isVisible = (f: Field, v: Values) =>
+  (!f.when || condOk(f.when, v)) && (!f.showIf || f.showIf(v));
 
 /** A etapa aparece agora? */
-export const isStepVisible = (s: Step, v: Values) => !s.showIf || s.showIf(v);
+export const isStepVisible = (s: Step, v: Values) =>
+  (!s.when || condOk(s.when, v)) && (!s.showIf || s.showIf(v));
 
 /** A resposta é obrigatória agora? */
 export const isRequired = (f: Field, v: Values) =>

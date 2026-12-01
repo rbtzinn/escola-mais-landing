@@ -67,6 +67,7 @@ function setup() {
   setupUsers_(made.users);
   setupDiploma_(made.diploma);
   setupLocais_(made.locais);
+  setupForm_(made.formulario);
   secret_();
   writeSummary_(made);
   styleSummary_(made.summary);
@@ -126,6 +127,11 @@ var CONFIG_NAME = 'Config';
 var EXCEPTIONS_NAME = 'Exceções';
 var USERS_NAME = 'Usuários';
 var DIPLOMA_NAME = 'Diploma';
+/** Aba escondida com as versões do formulário editadas no painel (a última é a que vale). */
+var FORM_NAME = 'Formulário';
+var FORM_COLUMNS = ['Versão', 'Publicado em', 'Por', 'O que mudou', 'Formulário (não edite)'];
+/** Uma célula do Sheets guarda até 50 mil caracteres. */
+var MAX_FORM_JSON = 45000;
 var DIPLOMA_COLUMNS = ['Código SISTEC', 'Registro escolar', 'Folha', 'Livro', 'Data de conclusão', 'Semestres e frequências'];
 var MAX_DIPLOMA_JSON = 45000; // uma célula guarda até 50 mil caracteres
 var EXCEPTION_COLUMNS = ['CPF', 'Data de nascimento', 'Nome', 'Fora do período', 'Válida até', 'Criada por', 'Criada em', 'Usada em'];
@@ -540,6 +546,9 @@ var COORD_ACTIONS = ['painel', 'status', 'diploma_aluno', 'ano_matricula'];
 var ADMIN_ACTIONS = [
   'painel',
   'ano_matricula',
+  'formulario',
+  'formulario_versao',
+  'formulario_publicar',
   'status',
   'diploma_aluno',
   'diploma_config',
@@ -820,6 +829,9 @@ function admin_(data) {
   session.nome = session.login === 'admin' ? 'Direção' : user.nome;
 
   if (data.action === 'painel') return painel_(made, session, data.periodo);
+  // Só leitura: não entram na fila.
+  if (data.action === 'formulario') return formInfo_(made);
+  if (data.action === 'formulario_versao') return formVersion_(made, data);
   return withLock_(function () {
     var r = runAction_(made, session, data);
     // O painel já volta atualizado: o site não precisa de uma segunda viagem para recarregar.
@@ -840,6 +852,8 @@ function runAction_(made, session, data) {
       return setPeriod_(made, data);
     case 'ano_matricula':
       return setEnrollmentPeriod_(made, data);
+    case 'formulario_publicar':
+      return publishForm_(made, session, data);
     case 'comprovante':
       return setNextSteps_(made, data);
     case 'aprovados_add':
@@ -905,6 +919,11 @@ function painel_(made, session, pedido) {
     linhas: values.slice(1),
     periodo: { inicio: formatKey(period.start), fim: formatKey(period.end) },
     periodo_matricula: currentPeriod_(made.config),
+    // O formulário editado no painel (diploma, ficha e comprovante seguem as mesmas perguntas).
+    formulario: (function () {
+      var f = readForm_(made.formulario);
+      return f ? { versao: f.versao, dados: f.dados } : null;
+    })(),
     proximos: readNextSteps_(made.config),
     diploma: readDiplomaConfig_(made.diploma),
   };
@@ -1275,12 +1294,126 @@ function currentPeriod_(config) {
 /** Resposta do "ping": o período atual, lido só da aba Config. */
 function ping_() {
   try {
-    var config = spreadsheet_().getSheetByName(CONFIG_NAME);
+    var ss = spreadsheet_();
+    var config = ss.getSheetByName(CONFIG_NAME);
     var periodo = config ? currentPeriod_(config) : periodFor(props_().getProperty('PERIODO'), new Date().getFullYear());
-    return periodo ? { status: 'ok', periodo: periodo } : { status: 'ok' };
+    var out = { status: 'ok' };
+    if (periodo) out.periodo = periodo;
+    // O formulário editado no painel (só a última versão).
+    var form = ss.getSheetByName(FORM_NAME);
+    var atual = form ? readForm_(form) : null;
+    if (atual) out.formulario = { versao: atual.versao, dados: atual.dados };
+    return out;
   } catch (err) {
     return { status: 'ok' };
   }
+}
+
+/* ---------- Formulário editado no painel (aba escondida "Formulário") ---------- */
+
+/** A última versão publicada, ou null (vale o formulário de fábrica). */
+function readForm_(sheet) {
+  var last = sheet.getLastRow();
+  if (last < 2) return null;
+  var r = sheet.getRange(last, 1, 1, FORM_COLUMNS.length).getValues()[0];
+  return { versao: Number(r[0]) || 0, em: String(r[1]), por: String(r[2]), resumo: String(r[3]), dados: String(r[4] || '') };
+}
+
+/** Versões da mais nova para a mais antiga, sem o formulário em si. */
+function formHistory_(sheet) {
+  var last = sheet.getLastRow();
+  if (last < 2) return [];
+  var start = Math.max(2, last - 59);
+  return sheet
+    .getRange(start, 1, last - start + 1, 4)
+    .getDisplayValues()
+    .map(function (r) {
+      return { versao: Number(r[0]) || 0, em: r[1], por: r[2], resumo: r[3] };
+    })
+    .reverse();
+}
+
+function formInfo_(made) {
+  if (made.formulario.getLastRow() === 0) setupForm_(made.formulario);
+  var atual = readForm_(made.formulario);
+  return {
+    status: 'ok',
+    versao: atual ? atual.versao : 0,
+    dados: atual ? atual.dados : '',
+    historico: formHistory_(made.formulario),
+  };
+}
+
+function formVersion_(made, data) {
+  var n = Number(data.versao);
+  var last = made.formulario.getLastRow();
+  for (var line = last; line >= 2; line--) {
+    var r = made.formulario.getRange(line, 1, 1, FORM_COLUMNS.length).getValues()[0];
+    if (Number(r[0]) === n) return { status: 'ok', versao: n, dados: String(r[4] || '') };
+  }
+  return { status: 'erro', message: 'Versão não encontrada.' };
+}
+
+/** Texto do formulário vindo do painel, conferido (JSON da edição, versão 1). */
+function checkFormJson(raw) {
+  var s = String(raw == null ? '' : raw);
+  if (!s) return { error: 'Formulário vazio.' };
+  if (s.length > MAX_FORM_JSON) return { error: 'O formulário ficou grande demais para a planilha.' };
+  try {
+    var o = JSON.parse(s);
+    if (!o || o.v !== 1 || !Array.isArray(o.steps) || !o.fields || typeof o.fields !== 'object')
+      return { error: 'Formulário inválido.' };
+  } catch (err) {
+    return { error: 'Formulário inválido.' };
+  }
+  return { json: s };
+}
+
+/**
+ * Publica uma versão nova. Se alguém publicou depois que o editor abriu (`base` diferente da
+ * última), devolve "conflito" com quem foi, a não ser com `forcar`. Renomeia as colunas cujo
+ * texto mudou, em todas as abas de período.
+ */
+function publishForm_(made, session, data) {
+  var ok = checkFormJson(data.dados);
+  if (ok.error) return { status: 'erro', message: ok.error };
+  var sheet = made.formulario;
+  if (sheet.getLastRow() === 0) setupForm_(sheet);
+  var atual = readForm_(sheet);
+  var versao = atual ? atual.versao : 0;
+  if (Number(data.base || 0) !== versao && !data.forcar)
+    return { status: 'conflito', versao: versao, por: atual ? atual.por : '', em: atual ? atual.em : '' };
+  var por = session.nome + (session.login && session.login !== session.nome ? ' (' + session.login + ')' : '');
+  var resumo = String(data.resumo || '').trim().slice(0, 1000) || 'Publicou o formulário.';
+  var line = sheet.getLastRow() + 1;
+  sheet
+    .getRange(line, 1, 1, FORM_COLUMNS.length)
+    .setNumberFormat('@')
+    .setValues([[String(versao + 1), stamp_(), safeCell(por), safeCell(resumo), ok.json]]);
+  renameColumns_(made, data.renomear);
+  return { status: 'ok', versao: versao + 1 };
+}
+
+/** Troca o nome das colunas no cabeçalho das abas de período (quando o texto da pergunta mudou). */
+function renameColumns_(made, list) {
+  if (!Array.isArray(list) || !list.length) return 0;
+  var n = 0;
+  made.periods.forEach(function (name) {
+    var sheet = made.byName[name];
+    var lastCol = sheet.getLastColumn();
+    if (sheet.getLastRow() < 1 || lastCol < 1) return;
+    var header = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(String);
+    list.forEach(function (r) {
+      if (!r || typeof r.de !== 'string' || typeof r.para !== 'string' || !r.para.trim()) return;
+      if (FIXED_COLUMNS.indexOf(r.de) >= 0 || FIXED_COLUMNS.indexOf(r.para) >= 0) return;
+      var i = header.indexOf(r.de);
+      if (i < 0 || header.indexOf(r.para) >= 0) return;
+      header[i] = r.para;
+      sheet.getRange(1, i + 1).setValue(safeCell(r.para));
+      n++;
+    });
+  });
+  return n;
 }
 
 /** Painel: troca o ano ou semestre da matrícula e já cria a aba dele, vazia e formatada. */
@@ -1358,6 +1491,7 @@ function ensureSheets_() {
   var users = get(USERS_NAME);
   var diploma = get(DIPLOMA_NAME);
   var locais = get(LOCAIS_NAME);
+  var formulario = get(FORM_NAME);
   if (users.getLastRow() === 0) users.getRange(1, 1, 1, USER_COLUMNS.length).setValues([USER_COLUMNS]);
   if (exceptions.getLastRow() === 0) exceptions.getRange(1, 1, 1, EXCEPTION_COLUMNS.length).setValues([EXCEPTION_COLUMNS]);
   made_ = {
@@ -1371,6 +1505,7 @@ function ensureSheets_() {
     users: users,
     diploma: diploma,
     locais: locais,
+    formulario: formulario,
   };
   return made_;
 }
@@ -1605,6 +1740,13 @@ function setupUsers_(sheet) {
 }
 
 /** Aba "Locais": bairros já buscados para a distância. Escondida; pode apagar linhas erradas. */
+function setupForm_(sheet) {
+  if (sheet.getLastRow() === 0) sheet.getRange(1, 1, 1, FORM_COLUMNS.length).setValues([FORM_COLUMNS]);
+  sheet.getRange(1, 1, 1, FORM_COLUMNS.length).setBackground(BLUE).setFontColor(CREAM).setFontWeight('bold');
+  sheet.setFrozenRows(1);
+  sheet.hideSheet();
+}
+
 function setupLocais_(sheet) {
   if (sheet.getLastRow() === 0) sheet.getRange(1, 1, 1, LOCAIS_COLUMNS.length).setValues([LOCAIS_COLUMNS]);
   sheet.getRange(1, 1, 1, LOCAIS_COLUMNS.length).setBackground(BLUE).setFontColor(CREAM).setFontWeight('bold');
@@ -1768,6 +1910,7 @@ function styleHeader_(sheet, width) {
 if (typeof module !== 'undefined') {
   module.exports = {
     isValidCpf: isValidCpf,
+    checkFormJson: checkFormJson,
     validatePayload: validatePayload,
     safeCell: safeCell,
     mergeHeader: mergeHeader,

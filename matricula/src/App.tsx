@@ -5,7 +5,16 @@ import { FieldView } from '@/components/FieldView';
 import { Icon } from '@/components/icons';
 import { useTheme } from '@/hooks/useTheme';
 import { hideCpf, onlyDigits } from '@/lib/cpf';
-import { clearDraft, loadDraft, loadPeriod, saveDraft, savePeriod } from '@/lib/draft';
+import {
+  clearDraft,
+  loadDraft,
+  loadForm,
+  loadPeriod,
+  loadPreview,
+  saveDraft,
+  saveForm,
+  savePeriod,
+} from '@/lib/draft';
 import { toRow } from '@/lib/row';
 import {
   CONFERIDO_CHAVE,
@@ -14,8 +23,10 @@ import {
   isStepVisible,
   isVisible,
   type Field,
+  type Step,
   type Values,
 } from '@/lib/schema';
+import { applyForm, parseOverride } from '@/lib/formEdit';
 import {
   blockedMessage,
   checkInicio,
@@ -28,7 +39,11 @@ import { firstInvalidStep, validateStep } from '@/lib/validate';
 type Phase = 'form' | 'review' | 'done';
 type Sending = 'idle' | 'sending' | Exclude<SubmitResult, { status: 'ok' }>;
 
-const STEPS = buildSteps(CONFIG);
+/** O formulário de fábrica; o editado no painel vem da planilha ao abrir (applyForm). */
+const BASE = buildSteps(CONFIG);
+/** "Ver como o aluno vê", aberto pelo editor do painel: usa o rascunho e não envia nada. */
+const PREVIA =
+  typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('previa');
 /** O link já define a modalidade (Integrado ou Subsequente): ela vem marcada. */
 const FIXAS: Values = { modalidade: CONFIG.modalidade };
 /** Colunas da planilha que o aluno não responde. */
@@ -60,8 +75,8 @@ function display(f: Field, v: Values): string {
 }
 
 /** Baixa as respostas em CSV (quando a planilha ainda não foi ligada). */
-function downloadCsv(values: Values, periodo: string) {
-  const { columns, row } = toRow(STEPS, values, fixedColumns(periodo));
+function downloadCsv(steps: Step[], values: Values, periodo: string) {
+  const { columns, row } = toRow(steps, values, fixedColumns(periodo));
   const esc = (s: string) => `"${s.replace(/"/g, '""')}"`;
   const csv = `\uFEFF${columns.map(esc).join(';')}\n${row.map(esc).join(';')}\n`;
   const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
@@ -95,7 +110,14 @@ export default function App() {
     return periodoValido(CONFIG.modalidade, salvo) ? salvo : CONFIG.periodo;
   });
   const [values, setValues] = useState<Values>({ ...draft?.values, ...FIXAS });
-  const [step, setStep] = useState(Math.min(draft?.step ?? 0, STEPS.length - 1));
+  /** Formulário editado no painel (JSON): o da prévia, o último guardado ou o de fábrica. */
+  const [form, setForm] = useState<string | null>(() =>
+    PREVIA ? loadPreview(CONFIG.slug) : (loadForm(CONFIG.slug)?.dados ?? null),
+  );
+  /** Sem formulário guardado, espera a planilha um pouco antes de mostrar as perguntas. */
+  const [waiting, setWaiting] = useState(() => form === null && !!CONFIG.appsScriptUrl);
+  const STEPS = useMemo(() => applyForm(BASE, parseOverride(form)), [form]);
+  const [step, setStep] = useState(Math.min(draft?.step ?? 0, BASE.length - 1));
   const [phase, setPhase] = useState<Phase>('form');
   const [touched, setTouched] = useState<Set<string>>(new Set());
   const [showAll, setShowAll] = useState(false);
@@ -128,13 +150,22 @@ export default function App() {
   // Acorda o script da planilha enquanto o aluno lê a primeira tela e pega o ano escolhido no painel.
   useEffect(() => {
     let alive = true;
-    void warmUp(CONFIG.appsScriptUrl).then((p) => {
-      if (!alive || !periodoValido(CONFIG.modalidade, p)) return;
+    // Planilha lenta: depois de 8 segundos, segue com o último formulário conhecido.
+    const timer = setTimeout(() => setWaiting(false), 8000);
+    void warmUp(CONFIG.appsScriptUrl).then(({ periodo: p, formulario }) => {
+      if (!alive) return;
+      setWaiting(false);
+      if (formulario && !PREVIA) {
+        setForm(formulario.dados);
+        saveForm(CONFIG.slug, formulario);
+      }
+      if (!periodoValido(CONFIG.modalidade, p)) return;
       setPeriodo(p);
       savePeriod(CONFIG.slug, p);
     });
     return () => {
       alive = false;
+      clearTimeout(timer);
     };
   }, []);
 
@@ -181,7 +212,7 @@ export default function App() {
    */
   const verify = async (): Promise<boolean> => {
     const key = identKey(values);
-    if (values[CONFERIDO_CHAVE] === key) return true;
+    if (PREVIA || values[CONFERIDO_CHAVE] === key) return true;
     setChecking(true);
     setCheckMsg('');
     const r = await checkInicio(CONFIG.appsScriptUrl, {
@@ -222,6 +253,10 @@ export default function App() {
     if (bad >= 0) {
       goTo(bad);
       setShowAll(true);
+      return;
+    }
+    if (PREVIA) {
+      setSending({ status: 'erro', message: 'é só uma prévia: nada foi enviado' });
       return;
     }
     setSending('sending');
@@ -273,8 +308,31 @@ export default function App() {
 
   const progress = phase === 'form' ? pos / visible.length : 1;
 
+  if (waiting)
+    return (
+      <div className="min-h-screen">
+        <header className="paper-blue px-5 py-10 text-cream sm:px-8">
+          <p className="mx-auto max-w-5xl font-display text-xl font-bold">{CONFIG.escola}</p>
+        </header>
+        <main className="mx-auto max-w-5xl px-5 py-12 sm:px-8">
+          <p role="status" className="flex items-center gap-3 text-lg font-semibold">
+            <span
+              aria-hidden="true"
+              className="size-5 animate-spin rounded-full border-2 border-primary border-t-transparent motion-reduce:animate-none"
+            />
+            Carregando o formulário…
+          </p>
+        </main>
+      </div>
+    );
+
   return (
     <div className="min-h-screen">
+      {PREVIA && (
+        <p className="bg-accent px-5 py-2 text-center text-sm font-bold text-fg">
+          Prévia do rascunho do painel: é assim que o aluno vai ver. Nada é enviado.
+        </p>
+      )}
       <header className="paper-blue text-cream">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-5 py-3 sm:px-8">
           <p className="text-xl font-bold tracking-tight">
@@ -535,7 +593,7 @@ export default function App() {
                         </p>
                         <button
                           type="button"
-                          onClick={() => downloadCsv(values, periodo)}
+                          onClick={() => downloadCsv(STEPS, values, periodo)}
                           className="mt-2 font-semibold text-primary underline underline-offset-4"
                         >
                           Baixar as respostas (CSV)

@@ -39,11 +39,23 @@ describe('formulário de matrícula', () => {
   });
 
   it('o título segue o ano escolhido no painel (lido da planilha ao abrir)', async () => {
-    vi.spyOn(submitModule, 'warmUp').mockResolvedValue('2028');
+    vi.spyOn(submitModule, 'warmUp').mockResolvedValue({ periodo: '2028', formulario: null });
     render(<App />);
     expect(await screen.findByText('Matrícula 2028')).toBeInTheDocument();
     expect(document.title).toBe('2028 Matrícula Integrado ETE Chico Science');
     expect(localStorage.getItem('matricula:periodo:integrado')).toBe('2028');
+  });
+
+  it('usa o formulário publicado no painel (e guarda para a próxima visita)', async () => {
+    const dados = JSON.stringify({
+      v: 1,
+      steps: [],
+      fields: { consentimento: { label: 'Concordo com o uso dos meus dados pela escola.' } },
+    });
+    vi.spyOn(submitModule, 'warmUp').mockResolvedValue({ periodo: '', formulario: { versao: 3, dados } });
+    render(<App />);
+    expect(await screen.findByLabelText('Concordo com o uso dos meus dados pela escola.')).toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem('matricula:form:integrado')!)).toEqual({ versao: 3, dados });
   });
 
   it('não avança sem o consentimento e mostra o erro', async () => {

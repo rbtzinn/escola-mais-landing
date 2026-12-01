@@ -31,11 +31,22 @@ import { BottomNav, MoreSheet, Sidebar, TopBar, type NavTab } from './Shell';
 import { Charts } from './Charts';
 import { Notice, ThemeToggle } from './ui';
 import { Users } from './Users';
+import { FormTab } from './form/FormTab';
+import { applyForm, parseOverride } from '@/lib/formEdit';
 
-const STEPS = buildSteps(CONFIG);
+/** O formulário de fábrica; o editado (aba Formulário) vem da planilha com o painel. */
+const BASE = buildSteps(CONFIG);
 
 type Tab =
-  'geral' | 'graficos' | 'alunos' | 'periodo' | 'excecoes' | 'aprovados' | 'diploma' | 'usuarios';
+  | 'geral'
+  | 'graficos'
+  | 'alunos'
+  | 'periodo'
+  | 'formulario'
+  | 'excecoes'
+  | 'aprovados'
+  | 'diploma'
+  | 'usuarios';
 const TABS: (NavTab<Tab> & { direcao?: boolean })[] = [
   { id: 'geral', label: 'Visão geral', icon: 'chart', bar: true },
   {
@@ -51,6 +62,13 @@ const TABS: (NavTab<Tab> & { direcao?: boolean })[] = [
     label: 'Período',
     icon: 'calendar',
     hint: 'Ano da matrícula e quando o formulário abre',
+  },
+  {
+    id: 'formulario',
+    label: 'Formulário',
+    icon: 'edit',
+    direcao: true,
+    hint: 'Editar as perguntas dos dois formulários',
   },
   {
     id: 'excecoes',
@@ -153,6 +171,9 @@ export default function AdminApp() {
   const direcao = session?.papel === 'direcao';
   const tabs = TABS.filter((t) => !t.direcao || direcao);
   const current = tabs.some((t) => t.id === tab) ? tab : 'geral';
+  // Diploma, ficha e comprovante seguem as perguntas publicadas na aba Formulário.
+  const formDados = data?.formulario?.dados;
+  const STEPS = useMemo(() => applyForm(BASE, parseOverride(formDados)), [formDados]);
   const openRec: Rec | undefined = recs.find((r) => r.protocolo === open);
   const select = (t: Tab) => {
     setTab(t);
@@ -301,6 +322,15 @@ export default function AdminApp() {
                     </>
                   )}
                 </div>
+              )}
+              {current === 'formulario' && session && (
+                <FormTab
+                  session={session}
+                  onExpired={() => logout('Sua sessão acabou. Entre de novo.')}
+                  onPublished={(r) => {
+                    if (r.painel && typeof r.painel === 'object') applyPanel(r.painel as ApiReply);
+                  }}
+                />
               )}
               {current === 'excecoes' && (
                 <Exceptions list={data.excecoes ?? []} hoje={data.hoje} run={run} />
