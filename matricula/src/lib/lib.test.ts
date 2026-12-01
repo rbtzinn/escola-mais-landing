@@ -1,5 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
-import { CONFIG, configFor, isAdminPath, modalidadeFromPath } from '@/config';
+import {
+  CONFIG,
+  configFor,
+  isAdminPath,
+  modalidadeFromPath,
+  periodoValido,
+  proximoPeriodo,
+  tituloFor,
+} from '@/config';
 import { fetchCep, searchStreet } from './cep';
 import { hideCpf, isValidCpf, maskCpf } from './cpf';
 import { clearDraft, loadDraft, saveDraft } from './draft';
@@ -257,6 +265,7 @@ describe('planilha, rascunho e envio', () => {
       protocolo: 'MAT-1',
       enviadoEm: '26/11/2026 10:00',
       proximos: 'Leve o RG.',
+      periodo: '2027', // script antigo não devolve: fica o que o site mandou
     });
     expect(
       JSON.parse((ok.mock.calls[0] as unknown as [string, RequestInit])[1].body as string).cpf,
@@ -271,17 +280,19 @@ describe('planilha, rascunho e envio', () => {
     ).toBe('erro');
     expect(await submitMatricula('', payload)).toEqual({ status: 'sem_configuracao' });
   });
-  it('aquecimento: manda só um ping, sem dados, e ignora falhas', async () => {
-    const ok = vi.fn(() => json({ status: 'ok' }));
-    warmUp('https://x', ok as unknown as typeof fetch);
+  it('aquecimento: manda só um ping, sem dados, devolve o ano do painel e ignora falhas', async () => {
+    const ok = vi.fn(() => json({ status: 'ok', periodo: '2028' }));
+    expect(await warmUp('https://x', ok as unknown as typeof fetch)).toBe('2028');
     expect(ok).toHaveBeenCalledTimes(1);
     expect(
       JSON.parse((ok.mock.calls[0] as unknown as [string, RequestInit])[1].body as string),
     ).toEqual({ action: 'ping' });
+    const old = vi.fn(() => json({ status: 'ok' }));
+    expect(await warmUp('https://x', old as unknown as typeof fetch)).toBe('');
     const down = vi.fn(() => Promise.reject(new Error('rede')));
-    expect(() => warmUp('https://x', down as unknown as typeof fetch)).not.toThrow();
+    expect(await warmUp('https://x', down as unknown as typeof fetch)).toBe('');
     const none = vi.fn();
-    warmUp('', none as unknown as typeof fetch);
+    expect(await warmUp('', none as unknown as typeof fetch)).toBe('');
     expect(none).not.toHaveBeenCalled();
   });
   it('conferência do começo (período) e mensagens', async () => {
@@ -318,6 +329,20 @@ describe('modalidade, curso e maioridade', () => {
     );
     expect(configFor('Subsequente').periodo).toBe('2027.1');
     expect(configFor('Integrado').titulo).toBe('2027 Matrícula Integrado ETE Chico Science');
+  });
+  it('ano ou semestre da matrícula: formato por modalidade, título e próximo', () => {
+    expect(periodoValido('Integrado', '2028')).toBe(true);
+    expect(periodoValido('Integrado', '2028.1')).toBe(false);
+    expect(periodoValido('Subsequente', '2028.2')).toBe(true);
+    expect(periodoValido('Subsequente', '2028')).toBe(false);
+    expect(periodoValido('Subsequente', '2028.3')).toBe(false);
+    expect(periodoValido('Integrado', undefined)).toBe(false);
+    expect(tituloFor('Subsequente', '2027.2')).toBe(
+      '2027.2 Matrícula Subsequente ETE Chico Science',
+    );
+    expect(proximoPeriodo('Integrado', '2027')).toBe('2028');
+    expect(proximoPeriodo('Subsequente', '2027.1')).toBe('2027.2');
+    expect(proximoPeriodo('Subsequente', '2027.2')).toBe('2028.1');
   });
   it('Subsequente igual ao formulário da escola: sem as perguntas que ele não tem', () => {
     const sub = buildSteps(configFor('Subsequente'));

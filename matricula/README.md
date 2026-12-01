@@ -30,11 +30,22 @@ A modalidade vem do link (o aluno não escolhe) e só aparecem os cursos dela. O
 
 Na planilha, cada **ano** (Integrado: `2027`) ou **semestre** (Subsequente: `2027.1`, depois `2027.2`) tem a sua aba; a aba antiga "Matrículas" vira `2026`. O painel abre no período mais novo e tem botões para ver os anteriores.
 
-## Configuração anual
+## Virada de ano ou semestre
+
+Não precisa mexer em código nem criar planilha. No painel, aba **Período**, cartão **Ano da matrícula** (ou **Semestre**, no Subsequente), qualquer usuário (direção ou coordenação) troca para o próximo (`2028`, `2027.2`…):
+
+- o valor fica na aba **Config** da planilha (linha "Ano/semestre da matrícula");
+- a aba nova já nasce na hora, vazia e formatada; as antigas continuam lá;
+- o formulário lê o ano ao abrir (no "ping" que acorda o script) e o título acompanha ("2028 Matrícula Integrado ETE Chico Science");
+- quem estava com a página aberta antes da troca também cai na aba nova: quem decide é a planilha.
+
+O nome do arquivo da planilha no Drive não muda sozinho: renomeie à mão se quiser.
+
+## Configuração
 
 Em [`src/config.ts`](./src/config.ts):
 
-- período e título de cada formulário (`FORMULARIOS`: `2027` e `2027.1`): ao trocar, o próximo envio já cria a aba nova na planilha;
+- período padrão de cada formulário (`FORMULARIOS`: `2027` e `2027.1`), usado só enquanto a aba Config está em branco;
 - escola e logo (`public/logo-ete.webp`);
 - cursos por modalidade (Integrado: Nutrição e Dietética, Farmácia; Subsequente: Farmácia, Enfermagem);
 - salário mínimo (hoje R$ 1.518).

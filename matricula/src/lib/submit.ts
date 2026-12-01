@@ -9,7 +9,14 @@ export type Blocked =
 
 /** Envio gravado: protocolo, data e hora e os próximos passos (para o comprovante). */
 export type SubmitResult =
-  | { status: 'ok'; protocolo: string; enviadoEm: string; proximos: string }
+  | {
+      status: 'ok';
+      protocolo: string;
+      enviadoEm: string;
+      proximos: string;
+      /** Aba em que a matrícula entrou (o ano escolhido no painel). */
+      periodo: string;
+    }
   | Blocked;
 
 /** A matrícula está aberta para esse aluno (no período ou com exceção). */
@@ -29,6 +36,7 @@ export type Reply = {
   protocolo?: string;
   enviadoEm?: string;
   proximos?: string;
+  periodo?: string;
   message?: string;
   inicio?: string;
   fim?: string;
@@ -70,11 +78,13 @@ function blocked(data: Reply | null): Blocked {
 /**
  * Acorda o script da planilha: o Apps Script "dorme" quando ninguém o usa e o primeiro pedido
  * paga a espera. Chamado ao abrir a página, para o pedido de verdade já encontrar o script pronto.
- * Não envia dado nenhum, não espera e ignora falhas.
+ * Não envia dado nenhum e ignora falhas. Devolve o ano ou semestre da matrícula escolhido no
+ * painel ('' se a planilha não disse).
  */
-export function warmUp(url: string, fetcher: typeof fetch = fetch): void {
-  if (!url) return;
-  void post(url, { action: 'ping' }, fetcher);
+export async function warmUp(url: string, fetcher: typeof fetch = fetch): Promise<string> {
+  if (!url) return '';
+  const data = await post(url, { action: 'ping' }, fetcher);
+  return typeof data?.periodo === 'string' ? data.periodo : '';
 }
 
 /**
@@ -106,6 +116,7 @@ export async function submitMatricula(
       protocolo: data.protocolo,
       enviadoEm: data.enviadoEm ?? '',
       proximos: data.proximos ?? '',
+      periodo: data.periodo ?? payload.periodo,
     };
   return blocked(data);
 }

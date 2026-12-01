@@ -47,7 +47,8 @@
  */
 function setup() {
   var made = ensureSheets_();
-  var periodo = periodFor(props_().getProperty('PERIODO'), new Date().getFullYear());
+  setupConfig_(made.config);
+  var periodo = currentPeriod_(made.config);
   if (periodo) periodSheet_(made, periodo, true);
   made.periods.forEach(function (name) {
     var sheet = made.byName[name];
@@ -62,7 +63,6 @@ function setup() {
     styleHeader_(sheet, header.length);
   });
   setupApproved_(made.approved);
-  setupConfig_(made.config);
   setupExceptions_(made.exceptions);
   setupUsers_(made.users);
   setupDiploma_(made.diploma);
@@ -78,7 +78,7 @@ function setup() {
   Logger.log(
     made.periods.length
       ? 'Abas de matrículas: ' + made.periods.join(', ') + '.'
-      : 'A aba do período (ex.: "2027") aparece no primeiro envio. Para criar já, use a propriedade PERIODO.',
+      : 'A aba do período (ex.: "2027") aparece no primeiro envio. Para criar já, escolha o ano no painel (aba Período).',
   );
   Logger.log(
     aprovados
@@ -532,10 +532,14 @@ function verifyToken(token, secret, hmacFn, nowMs) {
   return { login: parts[0], papel: parts[1], exp: exp };
 }
 
-/** O que cada papel pode fazer no painel. A coordenação vê, muda status e preenche o diploma. */
-var COORD_ACTIONS = ['painel', 'status', 'diploma_aluno'];
+/**
+ * O que cada papel pode fazer no painel. A coordenação vê, muda status, preenche o diploma e troca
+ * o ano ou semestre da matrícula.
+ */
+var COORD_ACTIONS = ['painel', 'status', 'diploma_aluno', 'ano_matricula'];
 var ADMIN_ACTIONS = [
   'painel',
+  'ano_matricula',
   'status',
   'diploma_aluno',
   'diploma_config',
@@ -620,8 +624,9 @@ function doPost(e) {
   try {
     var data = JSON.parse(e.postData.contents);
     if (!data || typeof data !== 'object') return json({ status: 'erro', message: 'Envio vazio.' });
-    // "ping": o site chama ao abrir só para acordar o script; não lê token nem planilha.
-    if (data.action === 'ping') return json({ status: 'ok' });
+    // "ping": o site chama ao abrir para acordar o script e saber o ano ou semestre da matrícula.
+    // Não lê token, não entra na fila e só lê a aba Config.
+    if (data.action === 'ping') return json(ping_());
     if (data.action === 'login' || ADMIN_ACTIONS.indexOf(data.action) >= 0) return json(admin_(data));
 
     var token = PropertiesService.getScriptProperties().getProperty('FORM_TOKEN');
@@ -691,8 +696,12 @@ function check_(data) {
 
 function save_(data) {
   var made = ensureSheets_();
-  var periodo = periodFor(data.periodo, new Date().getFullYear()) || made.periods[0] || String(new Date().getFullYear());
+  // O ano escolhido no painel manda; o que o site mandou só vale se a Config estiver em branco.
+  var periodo =
+    currentPeriod_(made.config) || periodFor(data.periodo, new Date().getFullYear()) || made.periods[0] || String(new Date().getFullYear());
   var sheet = periodSheet_(made, periodo, true);
+  var ia = data.columns.indexOf(YEAR_COLUMN);
+  if (ia >= 0) data.row[ia] = periodo;
   var nascimento = columnValue(data, 'Data de nascimento');
   var g = gate_(made, data.cpf, nascimento);
   if (g.result) return g.result;
@@ -722,7 +731,7 @@ function save_(data) {
   }
   writeSummary_(made);
   // Para o comprovante: data e hora do envio e os próximos passos que a escola escreveu.
-  return { status: 'ok', protocolo: protocolo, enviadoEm: enviadoEm, proximos: readNextSteps_(made.config) };
+  return { status: 'ok', protocolo: protocolo, enviadoEm: enviadoEm, proximos: readNextSteps_(made.config), periodo: periodo };
 }
 
 /** Cabeçalho com as colunas fixas e as novas do formulário; reescreve e formata se mudou. */
@@ -829,6 +838,8 @@ function runAction_(made, session, data) {
       return setDiplomaConfig_(made, data);
     case 'periodo':
       return setPeriod_(made, data);
+    case 'ano_matricula':
+      return setEnrollmentPeriod_(made, data);
     case 'comprovante':
       return setNextSteps_(made, data);
     case 'aprovados_add':
@@ -893,6 +904,7 @@ function painel_(made, session, pedido) {
     cabecalho: values[0],
     linhas: values.slice(1),
     periodo: { inicio: formatKey(period.start), fim: formatKey(period.end) },
+    periodo_matricula: currentPeriod_(made.config),
     proximos: readNextSteps_(made.config),
     diploma: readDiplomaConfig_(made.diploma),
   };
@@ -1224,6 +1236,74 @@ function setNextSteps_(made, data) {
   return { status: 'ok' };
 }
 
+/* ---------- Ano ou semestre da matrícula (aba Config, trocado pelo painel) ---------- */
+
+var PERIOD_LABEL = 'Ano/semestre da matrícula';
+var YEAR_COLUMN = 'Ano de ingresso';
+
+/** Valor de uma linha da aba Config (coluna A = nome, B = valor), ou ''. */
+function configValue_(sheet, label) {
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 1) return '';
+  var rows = sheet.getRange(1, 1, lastRow, 2).getDisplayValues();
+  for (var i = 0; i < rows.length; i++) if (normText(rows[i][0]) === normText(label)) return String(rows[i][1] || '').trim();
+  return '';
+}
+
+/** Grava (ou cria) uma linha da aba Config. */
+function setConfigValue_(sheet, label, value) {
+  var lastRow = sheet.getLastRow();
+  var rows = lastRow > 0 ? sheet.getRange(1, 1, lastRow, 1).getValues() : [];
+  var line = -1;
+  for (var i = 0; i < rows.length; i++) if (normText(rows[i][0]) === normText(label)) line = i + 1;
+  if (line < 0) {
+    line = lastRow + 1;
+    sheet.getRange(line, 1).setValue(label);
+  }
+  sheet.getRange(line, 2).setNumberFormat('@').setValue(value);
+}
+
+/**
+ * Ano ("2027") ou semestre ("2027.1") em que as matrículas entram: o da aba Config; se estiver em
+ * branco, o da propriedade PERIODO; senão, ''.
+ */
+function currentPeriod_(config) {
+  var year = new Date().getFullYear();
+  return periodFor(configValue_(config, PERIOD_LABEL), year) || periodFor(props_().getProperty('PERIODO'), year);
+}
+
+/** Resposta do "ping": o período atual, lido só da aba Config. */
+function ping_() {
+  try {
+    var config = spreadsheet_().getSheetByName(CONFIG_NAME);
+    var periodo = config ? currentPeriod_(config) : periodFor(props_().getProperty('PERIODO'), new Date().getFullYear());
+    return periodo ? { status: 'ok', periodo: periodo } : { status: 'ok' };
+  } catch (err) {
+    return { status: 'ok' };
+  }
+}
+
+/** Painel: troca o ano ou semestre da matrícula e já cria a aba dele, vazia e formatada. */
+function setEnrollmentPeriod_(made, data) {
+  var periodo = periodFor(data.ano, new Date().getFullYear());
+  if (!periodo)
+    return {
+      status: 'erro',
+      message: isPeriod(String(data.ano || '').trim())
+        ? 'Escolha um ano entre o passado e daqui a dois anos.'
+        : 'Use o ano (2028) ou o ano e o semestre (2028.1).',
+    };
+  if (made.config.getLastRow() === 0) setupConfig_(made.config);
+  setConfigValue_(made.config, PERIOD_LABEL, periodo);
+  var sheet = periodSheet_(made, periodo, true);
+  if (sheet.getLastRow() === 0) {
+    var header = mergeHeader([], []);
+    sheet.getRange(1, 1, 1, header.length).setValues([header]);
+    styleHeader_(sheet, header.length);
+  }
+  return { status: 'ok', periodo: periodo };
+}
+
 function readPeriod_(sheet) {
   var lastRow = sheet.getLastRow();
   var out = { start: '', end: '' };
@@ -1550,6 +1630,16 @@ function setupConfig_(sheet) {
       ['Fim da matrícula', ''],
       ['Como usar', 'Datas no formato dd/mm/aaaa. Em branco, o formulário fica aberto.'],
     ]);
+  }
+  if (!configValue_(sheet, PERIOD_LABEL)) {
+    var inicial = periodFor(props_().getProperty('PERIODO'), new Date().getFullYear());
+    var temLinha = sheet
+      .getRange(1, 1, sheet.getLastRow(), 1)
+      .getValues()
+      .some(function (r) {
+        return normText(r[0]) === normText(PERIOD_LABEL);
+      });
+    if (inicial || !temLinha) setConfigValue_(sheet, PERIOD_LABEL, inicial);
   }
   sheet.getRange('B2:B3').setNumberFormat('@');
   sheet.getRange('A1:B1').setBackground(BLUE).setFontColor(CREAM).setFontWeight('bold');

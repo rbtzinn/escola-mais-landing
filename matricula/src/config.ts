@@ -21,23 +21,42 @@ const env = import.meta.env as Record<string, string | undefined>;
 export const FORMULARIOS = {
   Integrado: {
     slug: 'integrado',
-    /** Ano (Integrado) ou semestre (Subsequente) da matrícula: vira o nome da aba na planilha. */
+    /**
+     * Ano (Integrado) ou semestre (Subsequente) usado até o site ler o da planilha (trocado no
+     * painel, aba Período). Vira o nome da aba na planilha.
+     */
     periodo: '2027',
-    titulo: '2027 Matrícula Integrado ETE Chico Science',
     appsScriptUrl: env.VITE_APPS_SCRIPT_URL_INTEGRADO || env.VITE_APPS_SCRIPT_URL || '',
     token: env.VITE_FORM_TOKEN_INTEGRADO || env.VITE_FORM_TOKEN || '',
   },
   Subsequente: {
     slug: 'subsequente',
     periodo: '2027.1',
-    titulo: '2027.1 Matrícula Subsequente ETE Chico Science',
     appsScriptUrl: env.VITE_APPS_SCRIPT_URL_SUBSEQUENTE || '',
     token: env.VITE_FORM_TOKEN_SUBSEQUENTE || env.VITE_FORM_TOKEN || '',
   },
 } satisfies Record<
   Modalidade,
-  { slug: string; periodo: string; titulo: string; appsScriptUrl: string; token: string }
+  { slug: string; periodo: string; appsScriptUrl: string; token: string }
 >;
+
+/** Título do formulário, da aba e da planilha: "2027 Matrícula Integrado ETE Chico Science". */
+export function tituloFor(modalidade: Modalidade, periodo: string): string {
+  return `${periodo} Matrícula ${modalidade} ETE Chico Science`;
+}
+
+/** Integrado vai por ano ("2028"); Subsequente, por semestre ("2028.1" ou "2028.2"). */
+export function periodoValido(modalidade: Modalidade, periodo: unknown): periodo is string {
+  const re = modalidade === 'Subsequente' ? /^\d{4}\.[12]$/ : /^\d{4}$/;
+  return typeof periodo === 'string' && re.test(periodo);
+}
+
+/** Próximo ano ou semestre ("2027" → "2028"; "2027.1" → "2027.2"; "2027.2" → "2028.1"). */
+export function proximoPeriodo(modalidade: Modalidade, periodo: string): string {
+  const ano = Number(periodo.slice(0, 4));
+  if (modalidade !== 'Subsequente') return String(ano + 1);
+  return periodo.endsWith('.1') ? `${ano}.2` : `${ano + 1}.1`;
+}
 
 /** Modalidade pelo endereço: /subsequente... é o Subsequente; o resto (inclusive /) é o Integrado. */
 export function modalidadeFromPath(path: string): Modalidade {
@@ -59,9 +78,9 @@ export function configFor(modalidade: Modalidade) {
     /** Parte do endereço deste formulário ("integrado" ou "subsequente"). */
     slug: f.slug,
     periodo: f.periodo,
-    titulo: f.titulo,
-    /** Ano da matrícula (o começo do período: "2027.1" → 2027). */
-    ano: Number(f.periodo.slice(0, 4)),
+    titulo: tituloFor(modalidade, f.periodo),
+    /** Ano mais recente das listas de anos (o do período padrão, ou o de agora se já passou). */
+    ano: Math.max(Number(f.periodo.slice(0, 4)), new Date().getFullYear()),
     /** Cabeçalho do comprovante de matrícula (o mesmo do diploma). */
     cabecalho: [
       'ESCOLA TÉCNICA ESTADUAL CHICO SCIENCE',
