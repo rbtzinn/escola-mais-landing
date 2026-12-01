@@ -1,11 +1,11 @@
 import clsx from 'clsx';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CONFIG } from '@/config';
+import { CONFIG, periodoValido, tituloFor } from '@/config';
 import { FieldView } from '@/components/FieldView';
 import { Icon } from '@/components/icons';
 import { useTheme } from '@/hooks/useTheme';
 import { hideCpf, onlyDigits } from '@/lib/cpf';
-import { clearDraft, loadDraft, saveDraft } from '@/lib/draft';
+import { clearDraft, loadDraft, loadPeriod, saveDraft, savePeriod } from '@/lib/draft';
 import { toRow } from '@/lib/row';
 import {
   CONFERIDO_CHAVE,
@@ -32,7 +32,7 @@ const STEPS = buildSteps(CONFIG);
 /** O link já define a modalidade (Integrado ou Subsequente): ela vem marcada. */
 const FIXAS: Values = { modalidade: CONFIG.modalidade };
 /** Colunas da planilha que o aluno não responde. */
-const FIXED_COLUMNS = { 'Ano de ingresso': CONFIG.periodo };
+const fixedColumns = (periodo: string) => ({ 'Ano de ingresso': periodo });
 const IDENT_FIELDS = ['aluno_cpf', 'aluno_nascimento'];
 
 /** Chave do que já foi conferido no começo: muda se o aluno trocar CPF ou nascimento. */
@@ -60,8 +60,8 @@ function display(f: Field, v: Values): string {
 }
 
 /** Baixa as respostas em CSV (quando a planilha ainda não foi ligada). */
-function downloadCsv(values: Values) {
-  const { columns, row } = toRow(STEPS, values, FIXED_COLUMNS);
+function downloadCsv(values: Values, periodo: string) {
+  const { columns, row } = toRow(STEPS, values, fixedColumns(periodo));
   const esc = (s: string) => `"${s.replace(/"/g, '""')}"`;
   const csv = `\uFEFF${columns.map(esc).join(';')}\n${row.map(esc).join(';')}\n`;
   const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
@@ -89,6 +89,11 @@ function ThemeToggle() {
 
 export default function App() {
   const draft = useMemo(() => loadDraft(CONFIG.slug), []);
+  /** Ano ou semestre da matrícula: o do painel (lido da planilha ao abrir) ou o padrão do código. */
+  const [periodo, setPeriodo] = useState(() => {
+    const salvo = loadPeriod(CONFIG.slug);
+    return periodoValido(CONFIG.modalidade, salvo) ? salvo : CONFIG.periodo;
+  });
   const [values, setValues] = useState<Values>({ ...draft?.values, ...FIXAS });
   const [step, setStep] = useState(Math.min(draft?.step ?? 0, STEPS.length - 1));
   const [phase, setPhase] = useState<Phase>('form');
@@ -98,7 +103,7 @@ export default function App() {
   const [sending, setSending] = useState<Sending>('idle');
   const [protocolo, setProtocolo] = useState('');
   /** Do envio, para o comprovante: data e hora e os próximos passos da escola. */
-  const [recibo, setRecibo] = useState({ enviadoEm: '', proximos: '' });
+  const [recibo, setRecibo] = useState({ enviadoEm: '', proximos: '', periodo: '' });
   const [pdf, setPdf] = useState<'' | 'gerando' | 'erro'>('');
   const [confirmReset, setConfirmReset] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -120,11 +125,22 @@ export default function App() {
     Object.entries(errors).filter(([id]) => showAll || touched.has(id)),
   );
 
-  // Acorda o script da planilha enquanto o aluno lê a primeira tela.
+  // Acorda o script da planilha enquanto o aluno lê a primeira tela e pega o ano escolhido no painel.
   useEffect(() => {
-    document.title = CONFIG.titulo;
-    warmUp(CONFIG.appsScriptUrl);
+    let alive = true;
+    void warmUp(CONFIG.appsScriptUrl).then((p) => {
+      if (!alive || !periodoValido(CONFIG.modalidade, p)) return;
+      setPeriodo(p);
+      savePeriod(CONFIG.slug, p);
+    });
+    return () => {
+      alive = false;
+    };
   }, []);
+
+  useEffect(() => {
+    document.title = tituloFor(CONFIG.modalidade, periodo);
+  }, [periodo]);
 
   useEffect(() => {
     if (phase !== 'done') saveDraft(CONFIG.slug, { values, step });
@@ -170,7 +186,7 @@ export default function App() {
     setCheckMsg('');
     const r = await checkInicio(CONFIG.appsScriptUrl, {
       token: CONFIG.token,
-      periodo: CONFIG.periodo,
+      periodo,
       cpf: String(values.aluno_cpf ?? ''),
       nascimento: String(values.aluno_nascimento ?? ''),
     });
@@ -209,17 +225,17 @@ export default function App() {
       return;
     }
     setSending('sending');
-    const { columns, row } = toRow(STEPS, values, FIXED_COLUMNS);
+    const { columns, row } = toRow(STEPS, values, fixedColumns(periodo));
     const r = await submitMatricula(CONFIG.appsScriptUrl, {
       token: CONFIG.token,
-      periodo: CONFIG.periodo,
+      periodo,
       cpf: String(values.aluno_cpf ?? ''),
       columns,
       row,
     });
     if (r.status === 'ok') {
       setProtocolo(r.protocolo);
-      setRecibo({ enviadoEm: r.enviadoEm || nowStamp(), proximos: r.proximos });
+      setRecibo({ enviadoEm: r.enviadoEm || nowStamp(), proximos: r.proximos, periodo: r.periodo });
       clearDraft(CONFIG.slug);
       setPhase('done');
       setSending('idle');
@@ -234,7 +250,7 @@ export default function App() {
       await downloadComprovante(
         fromValues(STEPS, values, {
           cabecalho: CONFIG.cabecalho,
-          ano: CONFIG.periodo,
+          ano: recibo.periodo || periodo,
           protocolo,
           enviadoEm: recibo.enviadoEm,
           proximos: recibo.proximos,
@@ -278,8 +294,8 @@ export default function App() {
           <div className="min-w-0">
             <p className="font-display text-xl font-bold text-cream/85">{CONFIG.escola}</p>
             <h1 className="font-pixel text-5xl leading-[0.85] uppercase sm:text-7xl">
-              Matrícula {CONFIG.periodo}
-              <span className="mt-2 block font-display text-2xl font-bold tracking-tight normal-case text-pink sm:text-3xl">
+              Matrícula {periodo}
+              <span className="mt-2 block font-display text-2xl font-bold tracking-tight text-pink normal-case sm:text-3xl">
                 {CONFIG.modalidade}
               </span>
             </h1>
@@ -519,7 +535,7 @@ export default function App() {
                         </p>
                         <button
                           type="button"
-                          onClick={() => downloadCsv(values)}
+                          onClick={() => downloadCsv(values, periodo)}
                           className="mt-2 font-semibold text-primary underline underline-offset-4"
                         >
                           Baixar as respostas (CSV)

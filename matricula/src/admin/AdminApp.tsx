@@ -18,6 +18,7 @@ import { buildSteps } from '@/lib/schema';
 import { warmUp } from '@/lib/submit';
 import { Approved } from './Approved';
 import { DiplomaSettings } from './DiplomaSettings';
+import { EnrollmentYear } from './EnrollmentYear';
 import { Exceptions } from './Exceptions';
 import { Login } from './Login';
 import { Overview } from './Overview';
@@ -49,8 +50,7 @@ const TABS: (NavTab<Tab> & { direcao?: boolean })[] = [
     id: 'periodo',
     label: 'Período',
     icon: 'calendar',
-    direcao: true,
-    hint: 'Quando o formulário fica aberto',
+    hint: 'Ano da matrícula e quando o formulário abre',
   },
   {
     id: 'excecoes',
@@ -112,7 +112,7 @@ export default function AdminApp() {
 
   // Sem sessão guardada, o login vem primeiro: acorda o script enquanto a pessoa digita a senha.
   useEffect(() => {
-    if (!loadSession()) warmUp(CONFIG.appsScriptUrl);
+    if (!loadSession()) void warmUp(CONFIG.appsScriptUrl);
   }, []);
 
   useEffect(() => {
@@ -288,13 +288,18 @@ export default function AdminApp() {
               )}
               {current === 'periodo' && (
                 <div className="space-y-6">
-                  <Period
-                    key={`${data.periodo.inicio}|${data.periodo.fim}`}
-                    periodo={data.periodo}
-                    hoje={data.hoje}
-                    run={run}
-                  />
-                  <NextSteps key={data.proximos ?? ''} texto={data.proximos ?? ''} run={run} />
+                  <EnrollmentYear atual={data.periodo_matricula ?? ''} run={run} />
+                  {direcao && (
+                    <>
+                      <Period
+                        key={`${data.periodo.inicio}|${data.periodo.fim}`}
+                        periodo={data.periodo}
+                        hoje={data.hoje}
+                        run={run}
+                      />
+                      <NextSteps key={data.proximos ?? ''} texto={data.proximos ?? ''} run={run} />
+                    </>
+                  )}
                 </div>
               )}
               {current === 'excecoes' && (

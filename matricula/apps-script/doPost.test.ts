@@ -169,11 +169,11 @@ describe('Apps Script de ponta a ponta (planilha falsa)', () => {
     expect(ok.status).toBe('ok');
     const h = ok.painel.cabecalho;
     const row = ok.painel.linhas.find((l) => l[1] === 'MAT-2026-0001')!;
-    expect([row[h.indexOf('Código SISTEC')], row[h.indexOf('Registro escolar')], row[h.indexOf('Folha')]]).toEqual([
-      '49279/1',
-      '155',
-      '52',
-    ]);
+    expect([
+      row[h.indexOf('Código SISTEC')],
+      row[h.indexOf('Registro escolar')],
+      row[h.indexOf('Folha')],
+    ]).toEqual(['49279/1', '155', '52']);
     expect(row[h.indexOf('Semestres e frequências')]).toBe('2024.1 = 87,50; 2024.2 = 87,33');
     expect(row[h.indexOf('Data de conclusão')]).toBe('09/09/2026');
     expect(
@@ -183,7 +183,11 @@ describe('Apps Script de ponta a ponta (planilha falsa)', () => {
     expect(
       env.doPost({ action: 'diploma_aluno', sessao, protocolo: 'MAT-2026-0001', registro: '155' }),
     ).toMatchObject({ status: 'ok' });
-    const cfg = env.doPost({ action: 'diploma_config', sessao, config: { conclusao: '31/12/2028' } }) as {
+    const cfg = env.doPost({
+      action: 'diploma_config',
+      sessao,
+      config: { conclusao: '31/12/2028' },
+    }) as {
       painel: { diploma: { conclusao: string } };
     };
     expect(cfg.painel.diploma.conclusao).toBe('31/12/2028');
@@ -310,14 +314,27 @@ describe('Apps Script de ponta a ponta (planilha falsa)', () => {
     const endereco = (bairro: string, cidade: string) =>
       envelope({
         periodo: '2027',
-        columns: ['Modalidade', 'Curso', 'Seu nome completo', 'Data de nascimento', 'Bairro', 'Cidade (Endereço)', 'Estado (Endereço)'],
+        columns: [
+          'Modalidade',
+          'Curso',
+          'Seu nome completo',
+          'Data de nascimento',
+          'Bairro',
+          'Cidade (Endereço)',
+          'Estado (Endereço)',
+        ],
         row: ['Integrado', 'Farmácia', 'Ana Souza', '15/03/2010', bairro, cidade, 'PE'],
       });
-    expect(env.doPost(endereco('Peixinhos', 'Olinda'))).toMatchObject({ status: 'ok', protocolo: 'MAT-2027-0001' });
+    expect(env.doPost(endereco('Peixinhos', 'Olinda'))).toMatchObject({
+      status: 'ok',
+      protocolo: 'MAT-2027-0001',
+    });
     expect(env.ss.sheets[0].name).toBe('2027'); // na frente
     const s27 = env.sheet('2027');
     const head = s27.grid[0] as string[];
-    const km = Number(String(s27.grid[1][head.indexOf('Distância da escola (km)')]).replace(',', '.'));
+    const km = Number(
+      String(s27.grid[1][head.indexOf('Distância da escola (km)')]).replace(',', '.'),
+    );
     expect(km).toBeGreaterThan(5);
     expect(km).toBeLessThan(7);
     // Mesmo bairro de novo: já está na aba Locais, não busca outra vez.
@@ -344,12 +361,76 @@ describe('Apps Script de ponta a ponta (planilha falsa)', () => {
     const p26 = env.doPost({ action: 'painel', sessao, periodo: '2026' }) as { linhas: string[][] };
     expect(p26.linhas[0][1]).toBe('MAT-2026-0001');
     // Mudar o status de uma matrícula de 2026 pelo painel aberto em 2026.
-    const r = env.doPost({ action: 'status', sessao, periodo: '2026', protocolo: 'MAT-2026-0001', status: 'Pendente', observacao: 'falta RG' }) as {
+    const r = env.doPost({
+      action: 'status',
+      sessao,
+      periodo: '2026',
+      protocolo: 'MAT-2026-0001',
+      status: 'Pendente',
+      observacao: 'falta RG',
+    }) as {
       status: string;
       painel: { periodo_aba: string };
     };
     expect(r).toMatchObject({ status: 'ok', painel: { periodo_aba: '2026' } });
     expect(env.sheet('2026').grid[1][2]).toBe('Pendente');
+  });
+
+  it('ano da matrícula: qualquer usuário troca pelo painel, a aba nasce na hora e o envio segue a Config', () => {
+    const prox = String(new Date().getFullYear() + 1);
+    const env = loadScript({ matriculas: existing(2) });
+    env.setup();
+    expect(env.doPost({ action: 'ping' })).toEqual({ status: 'ok' }); // sem ano na Config
+    const dir = login(env);
+    env.doPost({
+      action: 'usuario_add',
+      sessao: dir,
+      nome: 'Maria',
+      login: 'maria',
+      papel: 'coordenacao',
+      senha: 'senha1234',
+    });
+    const coord = login(env, 'maria', 'senha1234');
+    expect(env.doPost({ action: 'ano_matricula', sessao: coord, ano: '2099' })).toMatchObject({
+      status: 'erro',
+    });
+    expect(env.doPost({ action: 'ano_matricula', sessao: coord, ano: 'abc' })).toMatchObject({
+      status: 'erro',
+    });
+    const r = env.doPost({ action: 'ano_matricula', sessao: coord, ano: prox }) as {
+      status: string;
+      painel: { periodo_matricula: string; periodos: string[] };
+    };
+    expect(r.status).toBe('ok');
+    expect(r.painel.periodo_matricula).toBe(prox);
+    expect(r.painel.periodos[0]).toBe(prox);
+    // A aba já existe, só com o cabeçalho.
+    expect(env.sheet(prox).grid).toHaveLength(1);
+    expect(env.sheet(prox).grid[0]).toContain('Protocolo');
+    expect(env.sheet('Config').grid.map((l) => l[0])).toContain('Ano/semestre da matrícula');
+
+    // O site lê o ano no ping, sem entrar na fila.
+    env.stats.locks = 0;
+    expect(env.doPost({ action: 'ping' })).toEqual({ status: 'ok', periodo: prox });
+    expect(env.stats.locks).toBe(0);
+
+    // Página aberta antes da troca manda o ano velho: vale o da Config, também na coluna.
+    const r2 = env.doPost(
+      envelope({
+        periodo: '2026',
+        columns: [
+          'Modalidade',
+          'Curso',
+          'Seu nome completo',
+          'Data de nascimento',
+          'Ano de ingresso',
+        ],
+        row: ['Integrado', 'Farmácia', 'Ana Souza', '15/03/2010', '2026'],
+      }),
+    );
+    expect(r2).toMatchObject({ status: 'ok', protocolo: `MAT-${prox}-0001`, periodo: prox });
+    const s = env.sheet(prox);
+    expect(s.grid[1][(s.grid[0] as string[]).indexOf('Ano de ingresso')]).toBe(prox);
   });
 
   it('envio com período fora de hora não cria aba à toa', () => {

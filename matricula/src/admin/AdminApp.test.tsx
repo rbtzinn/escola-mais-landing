@@ -68,6 +68,8 @@ const entrar = async (
         ? { status: 'ok', sessao: 's', nome: 'Maria', papel, exp: Date.now() + 1e6 }
         : { status: 'login_invalido' };
     if (action === 'painel') return panel(papel);
+    if (action === 'ano_matricula')
+      return { status: 'ok', painel: { ...panel(papel), periodo_matricula: '2028' } };
     return { status: 'ok' };
   });
   render(<AdminApp />);
@@ -109,7 +111,7 @@ describe('painel administrativo', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Período' })).toBeInTheDocument();
   });
 
-  it('coordenação só vê visão geral, gráficos e matrículas', async () => {
+  it('coordenação vê visão geral, gráficos, matrículas e o ano da matrícula', async () => {
     const user = userEvent.setup();
     await entrar(user, 'coordenacao');
     const nav = screen.getByRole('navigation', { name: 'Seções do painel' });
@@ -117,7 +119,37 @@ describe('painel administrativo', () => {
       within(nav)
         .getAllByRole('button')
         .map((b) => b.textContent),
-    ).toEqual(['Visão geral', 'Gráficos', 'Matrículas']);
+    ).toEqual(['Visão geral', 'Gráficos', 'Matrículas', 'Período']);
+    await user.click(within(nav).getByRole('button', { name: 'Período' }));
+    // Só o ano: as datas e o comprovante continuam com a direção.
+    expect(screen.getByRole('heading', { name: 'Ano da matrícula' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Período da matrícula' })).not.toBeInTheDocument();
+  });
+
+  it('trocar o ano da matrícula: sugere o próximo, confere o formato e salva', async () => {
+    const user = userEvent.setup();
+    await entrar(user);
+    const nav = screen.getByRole('navigation', { name: 'Seções do painel' });
+    await user.click(within(nav).getByRole('button', { name: 'Período' }));
+    const campo = screen.getByLabelText('Novo ano');
+    expect(campo).toHaveValue('2028');
+    await user.clear(campo);
+    await user.type(campo, '20');
+    expect(screen.getByText('Use só o ano, por exemplo 2028.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Mudar para/ })).toBeDisabled();
+    await user.type(campo, '28');
+    await user.click(screen.getByRole('button', { name: 'Mudar para 2028' }));
+    await waitFor(() =>
+      expect(api).toHaveBeenCalledWith(
+        'ano_matricula',
+        expect.objectContaining({ ano: '2028', periodo: '' }),
+        's',
+      ),
+    );
+    // O painel volta atualizado e a mensagem continua na tela.
+    expect(await screen.findByText(/entram na aba 2028/)).toBeInTheDocument();
+    expect(screen.getByText('2028', { selector: 'strong' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Novo ano')).toHaveValue('2029');
   });
 
   it('marcar Pendente exige motivo e grava o status', async () => {
