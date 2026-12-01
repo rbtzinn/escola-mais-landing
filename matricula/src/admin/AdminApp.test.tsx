@@ -312,6 +312,7 @@ describe('painel administrativo', () => {
         expect.objectContaining({
           base: 0,
           renomear: [{ de: 'Tamanho do uniforme', para: 'Tamanho da farda' }],
+          colunas: expect.arrayContaining([['uniforme', 'Tamanho da farda']]),
           resumo: 'mudou a pergunta “Tamanho do uniforme” para “Tamanho da farda”',
         }),
         's',

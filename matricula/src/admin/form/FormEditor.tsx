@@ -214,6 +214,8 @@ export function FormEditor({
       base,
       resumo,
       renomear: columnRenames(pubSteps, after),
+      // Liga cada cabeçalho à pergunta (mudar o nome na planilha muda o texto no site).
+      colunas: [...columnsById(after)],
       forcar,
     });
     setBusy(false);

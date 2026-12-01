@@ -29,6 +29,8 @@ export interface Payload {
   cpf: string;
   columns: string[];
   row: string[];
+  /** Pergunta de cada coluna (liga o cabeçalho da planilha à pergunta: mudar um muda o outro). */
+  ids?: string[];
 }
 
 export type Reply = {

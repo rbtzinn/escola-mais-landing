@@ -260,8 +260,9 @@ export default function App() {
       return;
     }
     setSending('sending');
-    const { columns, row } = toRow(STEPS, values, fixedColumns(periodo));
+    const { columns, row, fieldIds } = toRow(STEPS, values, fixedColumns(periodo));
     const r = await submitMatricula(CONFIG.appsScriptUrl, {
+      ids: fieldIds,
       token: CONFIG.token,
       periodo,
       cpf: String(values.aluno_cpf ?? ''),

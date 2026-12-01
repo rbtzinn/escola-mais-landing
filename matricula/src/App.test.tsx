@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CONFIG } from '@/config';
@@ -41,8 +41,9 @@ describe('formulário de matrícula', () => {
   it('o título segue o ano escolhido no painel (lido da planilha ao abrir)', async () => {
     vi.spyOn(submitModule, 'warmUp').mockResolvedValue({ periodo: '2028', formulario: null });
     render(<App />);
-    expect(await screen.findByText('Matrícula 2028')).toBeInTheDocument();
-    expect(document.title).toBe('2028 Matrícula Integrado ETE Chico Science');
+    expect(await screen.findByText('Matrícula 2028', {}, { timeout: 3000 })).toBeInTheDocument();
+    // O título da aba muda num efeito, logo depois de a tela mostrar o ano.
+    await waitFor(() => expect(document.title).toBe('2028 Matrícula Integrado ETE Chico Science'));
     expect(localStorage.getItem('matricula:periodo:integrado')).toBe('2028');
   });
 
@@ -52,10 +53,18 @@ describe('formulário de matrícula', () => {
       steps: [],
       fields: { consentimento: { label: 'Concordo com o uso dos meus dados pela escola.' } },
     });
-    vi.spyOn(submitModule, 'warmUp').mockResolvedValue({ periodo: '', formulario: { versao: 3, dados } });
+    vi.spyOn(submitModule, 'warmUp').mockResolvedValue({
+      periodo: '',
+      formulario: { versao: 3, dados },
+    });
     render(<App />);
-    expect(await screen.findByLabelText('Concordo com o uso dos meus dados pela escola.')).toBeInTheDocument();
-    expect(JSON.parse(localStorage.getItem('matricula:form:integrado')!)).toEqual({ versao: 3, dados });
+    expect(
+      await screen.findByLabelText('Concordo com o uso dos meus dados pela escola.'),
+    ).toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem('matricula:form:integrado')!)).toEqual({
+      versao: 3,
+      dados,
+    });
   });
 
   it('não avança sem o consentimento e mostra o erro', async () => {
