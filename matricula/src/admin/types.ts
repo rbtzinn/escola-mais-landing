@@ -15,6 +15,14 @@ export interface Exception {
 export interface PanelData {
   usuario: { nome: string; papel: Role };
   hoje: string;
+  /** Ano ou semestre mostrado ("2027", "2027.1"); vazio se ainda não há matrícula. */
+  periodo_aba?: string;
+  /** Abas de período da planilha, da mais nova para a mais antiga. */
+  periodos?: string[];
+  /** [período, modalidade, curso, matrículas, pendentes] de todos os períodos. */
+  comparativo?: unknown[][];
+  /** Coordenadas dos bairros já buscados ({ "bairro|cidade|uf": [lat, lng] }; a escola em "escola"). */
+  locais?: Record<string, [number, number]>;
   cabecalho: string[];
   linhas: string[][];
   periodo: { inicio: string; fim: string };

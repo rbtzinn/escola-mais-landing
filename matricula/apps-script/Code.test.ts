@@ -10,9 +10,9 @@ const gs = fakeModule.exports as {
   validatePayload: (d: unknown) => string | null;
   safeCell: (s: string) => string;
   mergeHeader: (current: string[], columns: string[]) => string[];
-  buildRow: (h: string[], d: { cpf: string; columns: string[]; row: string[] }, p: string, at: string, lista?: string) => string[];
+  buildRow: (h: string[], d: { cpf: string; columns: string[]; row: string[] }, p: string, at: string, lista?: string, distancia?: string) => string[];
   findCpfRow: (col: string[], cpf: string) => number;
-  makeProtocol: (y: number, n: number) => string;
+  makeProtocol: (y: number | string, n: number) => string;
   extractSheetId: (s: string | null) => string;
   countByCourse: (h: string[], rows: string[][]) => [string, string, number, number][];
   normText: (s: string) => string;
@@ -37,6 +37,12 @@ const gs = fakeModule.exports as {
   statusError: (status: string, obs: string) => string | null;
   diplomaError: (data: Record<string, string>, registros: string[]) => string | null;
   checkApprovedLines: (l: unknown[]) => { ok: { cpf: string; nasc: string }[]; bad: { linha: number; motivo: string }[] };
+  isPeriod: (s: string) => boolean;
+  periodFor: (s: string, year: number) => string;
+  sortPeriods: (s: string[]) => string[];
+  placeKey: (b: string, c: string, uf: string) => string;
+  distanceKm: (a: { lat: number; lng: number }, b: { lat: number; lng: number }) => number;
+  formatKm: (km: number) => string;
   FIXED_COLUMNS: string[];
   STATUS: string[];
 };

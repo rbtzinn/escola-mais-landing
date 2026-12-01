@@ -27,14 +27,23 @@ import { StudentSheet } from './StudentSheet';
 import { Students } from './Students';
 import type { PanelData } from './types';
 import { BottomNav, MoreSheet, Sidebar, TopBar, type NavTab } from './Shell';
+import { Charts } from './Charts';
 import { Notice, ThemeToggle } from './ui';
 import { Users } from './Users';
 
 const STEPS = buildSteps(CONFIG);
 
-type Tab = 'geral' | 'alunos' | 'periodo' | 'excecoes' | 'aprovados' | 'diploma' | 'usuarios';
+type Tab =
+  'geral' | 'graficos' | 'alunos' | 'periodo' | 'excecoes' | 'aprovados' | 'diploma' | 'usuarios';
 const TABS: (NavTab<Tab> & { direcao?: boolean })[] = [
   { id: 'geral', label: 'Visão geral', icon: 'chart', bar: true },
+  {
+    id: 'graficos',
+    label: 'Gráficos',
+    icon: 'pin',
+    bar: true,
+    hint: 'Onde moram, distância e perfil',
+  },
   { id: 'alunos', label: 'Matrículas', icon: 'users', bar: true },
   {
     id: 'periodo',
@@ -69,6 +78,8 @@ export default function AdminApp() {
   const [tab, setTab] = useState<Tab>('geral');
   const [open, setOpen] = useState<string | null>(null);
   const [more, setMore] = useState(false);
+  /** Ano ou semestre escolhido no painel ('' = o mais novo). */
+  const [periodo, setPeriodo] = useState('');
 
   const logout = useCallback((message = '') => {
     clearSession();
@@ -94,9 +105,9 @@ export default function AdminApp() {
   const load = useCallback(
     async (s: Session) => {
       setLoading(true);
-      applyPanel(await api('painel', {}, s.sessao));
+      applyPanel(await api('painel', periodo ? { periodo } : {}, s.sessao));
     },
-    [applyPanel],
+    [applyPanel, periodo],
   );
 
   // Sem sessão guardada, o login vem primeiro: acorda o script enquanto a pessoa digita a senha.
@@ -107,18 +118,19 @@ export default function AdminApp() {
   useEffect(() => {
     if (!session) return;
     let alive = true;
-    void api('painel', {}, session.sessao).then((r) => {
+    void api('painel', periodo ? { periodo } : {}, session.sessao).then((r) => {
       if (alive) applyPanel(r);
     });
     return () => {
       alive = false;
     };
-  }, [session, applyPanel]);
+  }, [session, applyPanel, periodo]);
 
   const run = useCallback(
     async (action: string, body: object): Promise<ApiReply> => {
       if (!session) return { status: 'sessao_expirada' };
-      const r = await api(action, body, session.sessao);
+      // As ações valem para a aba do período que está aberto no painel.
+      const r = await api(action, { periodo: data?.periodo_aba, ...body }, session.sessao);
       if (r.status === 'sessao_expirada') logout(replyMessage(r));
       else if (r.status === 'ok') {
         // O script devolve o painel já atualizado na própria resposta (uma viagem só). Se vier
@@ -128,7 +140,7 @@ export default function AdminApp() {
       }
       return r;
     },
-    [session, load, logout, applyPanel],
+    [session, load, logout, applyPanel, data?.periodo_aba],
   );
 
   const recs = useMemo(() => (data ? toRecords(data.cabecalho, data.linhas) : []), [data]);
@@ -231,6 +243,27 @@ export default function AdminApp() {
                 </button>
               </div>
               <Notice tone="error">{error}</Notice>
+              {(current === 'geral' || current === 'graficos' || current === 'alunos') &&
+                (data.periodos?.length ?? 0) > 1 && (
+                  <PeriodPicker
+                    periodos={data.periodos ?? []}
+                    atual={data.periodo_aba ?? ''}
+                    disabled={loading}
+                    onPick={(p) => {
+                      setLoading(true);
+                      setPeriodo(p === data.periodos?.[0] ? '' : p);
+                    }}
+                  />
+                )}
+              {current === 'graficos' && (
+                <Charts
+                  header={data.cabecalho}
+                  recs={recs}
+                  locais={data.locais ?? {}}
+                  comparativo={data.comparativo ?? []}
+                  periodo={data.periodo_aba ?? ''}
+                />
+              )}
               {current === 'geral' && (
                 <Overview stats={st} recs={recs} onOpen={(r) => setOpen(r.protocolo)} />
               )}
@@ -314,6 +347,42 @@ export default function AdminApp() {
           proximos={data.proximos ?? ''}
         />
       )}
+    </div>
+  );
+}
+
+/** Botões para trocar o ano ou semestre mostrado (abas da planilha). */
+function PeriodPicker({
+  periodos,
+  atual,
+  disabled,
+  onPick,
+}: {
+  periodos: string[];
+  atual: string;
+  disabled: boolean;
+  onPick: (p: string) => void;
+}) {
+  return (
+    <div role="group" aria-label="Ano ou semestre" className="flex flex-wrap items-center gap-2">
+      <span className="text-sm font-semibold text-fg-muted">Ano/semestre:</span>
+      {periodos.map((p) => (
+        <button
+          key={p}
+          type="button"
+          aria-pressed={p === atual}
+          disabled={disabled}
+          onClick={() => onPick(p)}
+          className={clsx(
+            'min-h-11 rounded-xl border-2 px-4 font-semibold tabular-nums transition disabled:opacity-60',
+            p === atual
+              ? 'border-primary bg-primary text-on-primary'
+              : 'border-fg/25 hover:border-fg',
+          )}
+        >
+          {p}
+        </button>
+      ))}
     </div>
   );
 }

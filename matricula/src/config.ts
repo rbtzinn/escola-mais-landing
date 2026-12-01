@@ -34,7 +34,10 @@ export const FORMULARIOS = {
     appsScriptUrl: env.VITE_APPS_SCRIPT_URL_SUBSEQUENTE || '',
     token: env.VITE_FORM_TOKEN_SUBSEQUENTE || env.VITE_FORM_TOKEN || '',
   },
-} satisfies Record<Modalidade, { slug: string; periodo: string; titulo: string; appsScriptUrl: string; token: string }>;
+} satisfies Record<
+  Modalidade,
+  { slug: string; periodo: string; titulo: string; appsScriptUrl: string; token: string }
+>;
 
 /** Modalidade pelo endereço: /subsequente... é o Subsequente; o resto (inclusive /) é o Integrado. */
 export function modalidadeFromPath(path: string): Modalidade {

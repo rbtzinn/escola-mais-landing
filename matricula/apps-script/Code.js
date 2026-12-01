@@ -888,6 +888,8 @@ function painel_(made, session, pedido) {
     periodo_aba: periodo,
     periodos: made.periods,
     comparativo: summaryRows_(made),
+    // Coordenadas dos bairros já buscados (aba Locais), para o mapa do painel.
+    locais: locaisList_(made),
     cabecalho: values[0],
     linhas: values.slice(1),
     periodo: { inicio: formatKey(period.start), fim: formatKey(period.end) },
@@ -1406,6 +1408,16 @@ function placeCoords_(made, key, query) {
     .setNumberFormat('@')
     .setValues([[key, found ? String(found.lat) : '', found ? String(found.lng) : '', where]]);
   return found;
+}
+
+/** Locais achados como { chave: [lat, lng] } (a escola na chave "escola"). */
+function locaisList_(made) {
+  var map = locais_(made);
+  var out = {};
+  Object.keys(map).forEach(function (k) {
+    if (map[k]) out[k] = [map[k].lat, map[k].lng];
+  });
+  return out;
 }
 
 /** Distância (texto "12,3") da escola até o bairro do aluno; sem bairro achado, até a cidade. */
