@@ -12,7 +12,7 @@ export function toRow(
   const columns: string[] = Object.keys(fixed);
   const row: string[] = Object.values(fixed);
   const stepIds: string[] = columns.map(() => '');
-  /** Id do campo de cada coluna ('' nas fixas e nas grades). */
+  /** Id do campo de cada coluna ('' nas fixas; "id:linha" nas grades). */
   const fieldIds: string[] = columns.map(() => '');
   let stepId = '';
   const push = (col: string, val: string, id = '') => {
@@ -35,7 +35,8 @@ export function toRow(
         continue;
       }
       if (f.kind === 'grid') {
-        for (const r of f.rows ?? []) push(`${shortLabel(f.label)}: ${r}`, visible ? text(`${f.id}:${r}`) : '');
+        for (const r of f.rows ?? [])
+          push(`${shortLabel(f.label)}: ${r}`, visible ? text(`${f.id}:${r}`) : '', `${f.id}:${r}`);
         continue;
       }
       let val = '';
@@ -49,7 +50,9 @@ export function toRow(
           if (f.upper) val = val.toLocaleUpperCase('pt-BR');
         }
       }
-      push((count.get(f.label) ?? 0) > 1 ? `${f.label} (${step.short})` : f.label, val, f.id);
+      // Coluna fixa (o sistema lê por ela) ou o texto da pergunta.
+      const col = f.column ?? ((count.get(f.label) ?? 0) > 1 ? `${f.label} (${step.short})` : f.label);
+      push(col, val, f.id);
     }
   }
   return { columns, row, stepIds, fieldIds };
