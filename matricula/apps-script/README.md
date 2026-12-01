@@ -42,6 +42,7 @@ Passo a passo (uns 10 minutos), feito na conta Google que vai ser **dona** das p
 ## O que o script faz
 
 - **Uma aba por período:** grava na aba do ano ou semestre da linha "Ano/semestre da matrícula" da **Config** (trocada pelo painel, que já cria a aba). Com a linha em branco, vale o que o site mandou (`2027`, `2027.1`) e a aba nasce no primeiro envio. A coluna "Ano de ingresso" segue a aba. O protocolo leva o período (`MAT-2027.1-0001`). O **Resumo por curso** mostra todos os períodos e o total do mais novo. Config, Aprovados, Exceções, Usuários e Diploma valem para todos.
+- **Formulário editado no painel:** a aba escondida **Formulário** guarda uma linha por versão publicada (versão, data, quem, o que mudou e o formulário). A última é a que vale. Não edite à mão. Ao publicar, as colunas cujo texto mudou são renomeadas em todas as abas de período. Só a direção publica.
 - **Distância da escola:** coluna "Distância da escola (km)", em linha reta, pelo bairro e pela cidade (sem bairro achado, pela cidade). Cada bairro é buscado uma vez no serviço de mapas do Google e fica na aba escondida **Locais**; se um bairro ficar errado, apague a linha dele lá e rode `calcularDistancias`. A escola é buscada pelo endereço (troque com a propriedade `ESCOLA_ENDERECO`).
 
 - **Lista de aprovados como checklist:** ninguém é barrado por não estar na lista. Cada matrícula ganha a coluna **Lista de aprovados**: **Sim**, **Não** (amarelo), **Sim, curso diferente** (amarelo: o curso escolhido não bate com o da lista) ou **Sem lista** (aba Aprovados vazia).
