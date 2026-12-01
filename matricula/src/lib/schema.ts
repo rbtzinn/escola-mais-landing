@@ -52,6 +52,8 @@ export interface Field {
   autoComplete?: string;
   /** Resposta já definida pelo formulário (ex.: a modalidade, pelo link): só aparece, sem escolher. */
   locked?: boolean;
+  /** Vai para a planilha em MAIÚSCULAS (ex.: o nome do aluno no Subsequente). */
+  upper?: boolean;
 }
 
 export interface Step {
@@ -188,6 +190,51 @@ const brasil = (v: Values) => str(v, 'nasc_pais') === 'Brasil';
 
 /** As etapas do formulário. Também definem as colunas da planilha, na mesma ordem. */
 export function buildSteps(config: Config): Step[] {
+  const steps = allSteps(config);
+  return config.modalidade === 'Subsequente' ? forSubsequente(steps) : steps;
+}
+
+/**
+ * Perguntas que o formulário do Subsequente não tem (como no Google Forms da escola): tipo
+ * sanguíneo, telefone fixo, dos pais só nome, situação e profissão, e um questionário mais curto.
+ */
+const FORA_DO_SUBSEQUENTE = new Set([
+  'aluno_sangue',
+  'aluno_telefone',
+  ...['mae', 'pai'].flatMap((p) => ['cpf', 'rg', 'rg_orgao', 'celular', 'email', 'escolaridade'].map((c) => `${p}_${c}`)),
+  'atividade_fisica',
+  'cultura',
+  'interesses',
+  'trabalho_grupo',
+  'pensa_futuro',
+  'quer_ser',
+  'superior',
+  'superior_area',
+]);
+
+/** Recursos de sala que o Subsequente pergunta (sem teatro, música, robótica...). */
+const RECURSOS_SUBSEQUENTE = ['Trabalho individual', 'Trabalho em grupo', 'Seminários e rodas de conversa', 'Dinâmicas e vivências', 'Filmes', 'Palestras com profissionais', 'Visita a ambientes de trabalho', 'Campanhas sociais e solidárias', 'Internet', 'Vídeos'];
+
+function forSubsequente(steps: Step[]): Step[] {
+  return steps
+    .map((s) => ({
+      ...s,
+      description:
+        s.id === 'inicio'
+          ? 'Leva uns 10 minutos. Tenha à mão: seu RG e CPF, um comprovante de endereço com CEP e os dados do seu histórico do ensino médio. O que você digitar fica salvo neste aparelho até enviar.'
+          : s.description,
+      fields: s.fields
+        .filter((f) => !FORA_DO_SUBSEQUENTE.has(f.id))
+        .map((f) => {
+          if (f.id === 'aluno_nome') return { ...f, upper: true, hint: 'Igual ao do RG. Vai para a planilha em letras maiúsculas.' };
+          if (f.id === 'recursos') return { ...f, options: RECURSOS_SUBSEQUENTE };
+          return f;
+        }),
+    }))
+    .filter((s) => s.fields.length > 0);
+}
+
+function allSteps(config: Config): Step[] {
   return [
     {
       id: 'inicio',
@@ -249,7 +296,8 @@ export function buildSteps(config: Config): Step[] {
       short: 'Você',
       fields: [
         { id: 'aluno_nome', label: 'Seu nome completo', kind: 'name', hint: 'Igual ao do RG ou da certidão.', autoComplete: 'name' },
-        { id: 'aluno_sexo', label: 'Sexo', kind: 'choice', options: ['Feminino', 'Masculino'] },
+        // O Integrado tem "Outro" em Sexo, como no formulário da escola; o Subsequente, não.
+        { id: 'aluno_sexo', label: 'Sexo', kind: 'choice', options: ['Feminino', 'Masculino'], other: config.modalidade === 'Integrado' },
         {
           id: 'aluno_cor',
           label: 'Cor ou raça',
@@ -301,7 +349,7 @@ export function buildSteps(config: Config): Step[] {
       showIf: subsequente,
       fields: [
         { id: 'em_escola', label: 'Escola onde terminou o ensino médio', kind: 'text' },
-        { id: 'em_tipo', label: 'Essa escola era', kind: 'choice', options: ['Pública', 'Particular'] },
+        { id: 'em_tipo', label: 'Essa escola era', kind: 'choice', options: ['Pública', 'Particular', 'Pública e particular'], hint: 'Do 1º ao 3º ano do ensino médio.' },
         { id: 'em_uf', label: 'Estado da escola', kind: 'uf', clears: ['em_cidade'] },
         { id: 'em_cidade', label: 'Cidade da escola', kind: 'city', ufField: 'em_uf', showIf: (v) => !!str(v, 'em_uf') },
         {
@@ -374,7 +422,8 @@ export function buildSteps(config: Config): Step[] {
           id: 'mora_com',
           label: 'Com quem você mora?',
           kind: 'multi',
-          options: ['Mãe', 'Pai', 'Avós', 'Tios', 'Irmãos'],
+          options: ['Sozinho(a)', 'Mãe', 'Pai', 'Avós', 'Tios', 'Irmãos'],
+          exclusive: 'Sozinho(a)',
           other: true,
           hint: 'Marque todos.',
         },

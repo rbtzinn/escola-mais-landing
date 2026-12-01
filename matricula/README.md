@@ -50,7 +50,12 @@ Aba **Gráficos** (direção e coordenação), do período escolhido, só matrí
 
 ## Integrado e Subsequente: o que muda no formulário
 
-Cada link mostra só os cursos da sua modalidade. No **Integrado** aparece a etapa "Seu ensino fundamental" (escola, cidade, estado e ano de conclusão), que vai para o diploma.
+Cada link mostra só os cursos da sua modalidade.
+
+As perguntas seguem os formulários do Google Forms que a escola usava:
+
+- **Integrado:** o questionário completo; "Outro" em Sexo e "Sozinho(a)" em "Com quem você mora?".
+- **Subsequente:** mais curto, como o formulário de 2026.1. Não tem tipo sanguíneo, telefone fixo, atividade física, exposições, a grade "quero aprender ou compartilhar", trabalho em grupo nem a etapa "Seu futuro". Dos pais, só nome, situação (viva, falecida…) e profissão. Tem "Pública e particular" em onde fez o ensino médio, e o nome do aluno vai para a planilha em MAIÚSCULAS. No **Integrado** aparece a etapa "Seu ensino fundamental" (escola, cidade, estado e ano de conclusão), que vai para o diploma.
 
 No **Subsequente**, para quem já terminou o ensino médio:
 

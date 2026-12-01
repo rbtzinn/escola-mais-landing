@@ -163,7 +163,9 @@ describe('etapas e validação', () => {
     expect(isVisible(cpf, { mae_situacao: 'Falecida' })).toBe(false);
     expect(isVisible(nome, { mae_situacao: 'Viva' })).toBe(true);
     expect(isVisible(nome, { mae_situacao: 'Não consta na certidão' })).toBe(false);
-    expect(Object.keys(validateStep(step('mae'), { mae_situacao: 'Falecida' }, TODAY))).toEqual(['mae_nome']);
+    expect(Object.keys(validateStep(step('mae'), { mae_situacao: 'Falecida' }, TODAY))).toEqual([
+      'mae_nome',
+    ]);
     expect(Object.keys(validateStep(step('responsavel'), { resp_quem: 'Mãe' }, TODAY))).toEqual([]);
     expect(validateStep(step('responsavel'), { resp_quem: 'Outra pessoa' }, TODAY)).toHaveProperty(
       'resp_nome',
@@ -235,9 +237,20 @@ describe('planilha, rascunho e envio', () => {
     expect(loadDraft('integrado')).toBeNull();
   });
   it('envio: ok, CPF repetido, erro e sem configuração', async () => {
-    const payload = { token: 't', periodo: '2027', cpf: '529.982.247-25', columns: ['a'], row: ['b'] };
+    const payload = {
+      token: 't',
+      periodo: '2027',
+      cpf: '529.982.247-25',
+      columns: ['a'],
+      row: ['b'],
+    };
     const ok = vi.fn(() =>
-      json({ status: 'ok', protocolo: 'MAT-1', enviadoEm: '26/11/2026 10:00', proximos: 'Leve o RG.' }),
+      json({
+        status: 'ok',
+        protocolo: 'MAT-1',
+        enviadoEm: '26/11/2026 10:00',
+        proximos: 'Leve o RG.',
+      }),
     );
     expect(await submitMatricula('https://x', payload, ok as unknown as typeof fetch)).toEqual({
       status: 'ok',
@@ -306,9 +319,55 @@ describe('modalidade, curso e maioridade', () => {
     expect(configFor('Subsequente').periodo).toBe('2027.1');
     expect(configFor('Integrado').titulo).toBe('2027 Matrícula Integrado ETE Chico Science');
   });
+  it('Subsequente igual ao formulário da escola: sem as perguntas que ele não tem', () => {
+    const sub = buildSteps(configFor('Subsequente'));
+    const ids = sub.flatMap((st) => st.fields.map((f) => f.id));
+    for (const fora of [
+      'aluno_sangue',
+      'aluno_telefone',
+      'mae_cpf',
+      'pai_celular',
+      'mae_escolaridade',
+      'atividade_fisica',
+      'cultura',
+      'interesses',
+      'trabalho_grupo',
+      'quer_ser',
+    ])
+      expect(ids).not.toContain(fora);
+    for (const fica of [
+      'mae_nome',
+      'mae_situacao',
+      'mae_profissao',
+      'pai_nome',
+      'pai_profissao',
+      'em_tipo',
+      'resp_cpf',
+    ])
+      expect(ids).toContain(fica);
+    expect(sub.map((st) => st.id)).not.toContain('futuro');
+    const recursos = sub.flatMap((st) => st.fields).find((f) => f.id === 'recursos')!;
+    expect(recursos.options).not.toContain('Robótica');
+    const emTipo = sub.flatMap((st) => st.fields).find((f) => f.id === 'em_tipo')!;
+    expect(emTipo.options).toContain('Pública e particular');
+    // Nome em maiúsculas na planilha.
+    const { columns, row } = toRow(sub, { aluno_nome: 'Ana de Souza', modalidade: 'Subsequente' });
+    expect(row[columns.indexOf('Seu nome completo')]).toBe('ANA DE SOUZA');
+    // O Integrado continua completo, com "Outro" em Sexo e "Sozinho(a)" em quem mora.
+    const int = buildSteps(configFor('Integrado')).flatMap((st) => st.fields);
+    expect(int.find((f) => f.id === 'aluno_sexo')!.other).toBe(true);
+    expect(int.find((f) => f.id === 'mora_com')!.options).toContain('Sozinho(a)');
+    expect(int.map((f) => f.id)).toContain('interesses');
+    const { columns: c2, row: r2 } = toRow(buildSteps(configFor('Integrado')), {
+      aluno_nome: 'Ana de Souza',
+    });
+    expect(r2[c2.indexOf('Seu nome completo')]).toBe('Ana de Souza');
+  });
   it('colunas do endereço que o script usa para a distância', () => {
     const { columns } = toRow(buildSteps(CONFIG), fullValues());
-    expect(columns).toEqual(expect.arrayContaining(['Bairro', 'Cidade (Endereço)', 'Estado (Endereço)']));
+    expect(columns).toEqual(
+      expect.arrayContaining(['Bairro', 'Cidade (Endereço)', 'Estado (Endereço)']),
+    );
   });
   it('endereços: modalidade e painel', () => {
     expect(modalidadeFromPath('/subsequente')).toBe('Subsequente');
@@ -354,7 +413,9 @@ describe('modalidade, curso e maioridade', () => {
   it('Integrado: etapa do ensino fundamental (vai para o diploma)', () => {
     expect(isStepVisible(step('fundamental'), { modalidade: 'Integrado' })).toBe(true);
     expect(isStepVisible(step('fundamental'), { modalidade: 'Subsequente' })).toBe(false);
-    expect(validateStep(step('fundamental'), { modalidade: 'Integrado' }, TODAY)).toHaveProperty('ef_escola');
+    expect(validateStep(step('fundamental'), { modalidade: 'Integrado' }, TODAY)).toHaveProperty(
+      'ef_escola',
+    );
     const { columns, row } = toRow(steps, {
       modalidade: 'Integrado',
       ef_escola: 'Colégio 2001',
