@@ -33,6 +33,10 @@ export class FakeSheet {
   getName() {
     return this.name;
   }
+  setName(n: string) {
+    this.name = n;
+    return this;
+  }
   getLastRow() {
     for (let i = this.grid.length - 1; i >= 0; i--)
       if (this.grid[i].some((c) => c !== '' && c != null)) return i + 1;
@@ -138,6 +142,7 @@ export interface Env {
   sheet: (name: string) => FakeSheet;
   props: Map<string, string>;
   stats: { locks: number; getSheets: number };
+  geocodes: string[];
   doPost: (body: object) => Record<string, unknown>;
   setup: () => void;
 }
@@ -148,11 +153,15 @@ export interface Seed {
   props?: Record<string, string>;
   /** Outro arquivo do script (para comparar versões). Padrão: o Code.js atual. */
   codeFile?: string;
+  /** Serviço de mapas falso: endereço buscado → coordenadas (null: não achou). Sem ele, não há Maps. */
+  geocode?: (query: string) => { lat: number; lng: number } | null;
 }
 
 /** Carrega o Code.js do zero (como o Google faz a cada pedido) com os serviços falsos. */
 export function loadScript(seed: Seed = {}): Env {
   const stats = { locks: 0, getSheets: 0 };
+  /** Endereços que o script buscou no serviço de mapas. */
+  const geocodes: string[] = [];
   const sheets: FakeSheet[] = [
     new FakeSheet('Matrículas', seed.matriculas ?? []),
     new FakeSheet('Resumo por curso'),
@@ -234,6 +243,26 @@ export function loadScript(seed: Seed = {}): Env {
     },
     ScriptApp: { getProjectTriggers: () => [], newTrigger: () => chain(), deleteTrigger: () => {} },
     Logger: { log: () => {} },
+    ...(seed.geocode
+      ? {
+          Maps: {
+            newGeocoder: () => {
+              const g = {
+                setRegion: () => g,
+                setLanguage: () => g,
+                geocode: (q: string) => {
+                  geocodes.push(q);
+                  const r = seed.geocode!(q);
+                  return r
+                    ? { status: 'OK', results: [{ geometry: { location: r }, formatted_address: q }] }
+                    : { status: 'ZERO_RESULTS', results: [] };
+                },
+              };
+              return g;
+            },
+          },
+        }
+      : {}),
   };
   const src =
     readFileSync(seed.codeFile ?? resolve(__dirname, 'Code.js'), 'utf8') +
@@ -253,6 +282,7 @@ export function loadScript(seed: Seed = {}): Env {
     sheet: (name) => sheets.find((s) => s.name === name)!,
     props,
     stats,
+    geocodes,
     doPost: (body) =>
       JSON.parse(fresh().doPost({ postData: { contents: JSON.stringify(body) } }).content),
     setup: () => fresh().setup(),

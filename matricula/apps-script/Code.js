@@ -25,6 +25,16 @@
  * Painel: crie a propriedade ADMIN_SENHA. O 1º acesso em /admin é com o login "admin" e essa
  * senha; depois a direção cria os usuários no próprio painel.
  *
+ * Abas por período: cada ano (Integrado, ex.: "2027") ou semestre (Subsequente, ex.: "2027.1")
+ * tem a sua aba de matrículas, criada sozinha no primeiro envio (ou no `setup`, com a propriedade
+ * PERIODO). A aba antiga "Matrículas" vira a aba do ano dela (ex.: "2026"). Config, Aprovados,
+ * Exceções, Usuários e Diploma continuam como estavam e valem para todos os períodos.
+ *
+ * Distância: cada matrícula ganha a coluna "Distância da escola (km)", em linha reta, pelo bairro
+ * e pela cidade do aluno (serviço de mapas do Google, de graça; cada bairro é buscado uma vez e
+ * fica guardado na aba escondida "Locais"). Para preencher as matrículas antigas, rode
+ * `calcularDistancias`.
+ *
  * As funções puras (sem SpreadsheetApp) ficam no topo e são testadas no projeto com Vitest.
  */
 
@@ -37,29 +47,39 @@
  */
 function setup() {
   var made = ensureSheets_();
-  var sheet = made.sheet;
-  var current = sheet.getLastRow() > 0 ? sheet.getRange(1, 1, 1, Math.max(sheet.getLastColumn(), 1)).getValues()[0] : [];
-  var header = mergeHeader(
-    current.filter(function (c) {
-      return c !== '';
-    }),
-    [],
-  );
-  sheet.getRange(1, 1, 1, header.length).setValues([header]);
-  styleHeader_(sheet, header.length);
+  var periodo = periodFor(props_().getProperty('PERIODO'), new Date().getFullYear());
+  if (periodo) periodSheet_(made, periodo, true);
+  made.periods.forEach(function (name) {
+    var sheet = made.byName[name];
+    var current = sheet.getLastRow() > 0 ? sheet.getRange(1, 1, 1, Math.max(sheet.getLastColumn(), 1)).getValues()[0] : [];
+    var header = mergeHeader(
+      current.filter(function (c) {
+        return c !== '';
+      }),
+      [],
+    );
+    sheet.getRange(1, 1, 1, header.length).setValues([header]);
+    styleHeader_(sheet, header.length);
+  });
   setupApproved_(made.approved);
   setupConfig_(made.config);
   setupExceptions_(made.exceptions);
   setupUsers_(made.users);
   setupDiploma_(made.diploma);
+  setupLocais_(made.locais);
   secret_();
-  writeSummary_(made.summary, sheet);
+  writeSummary_(made);
   styleSummary_(made.summary);
-  installSummaryTrigger_(sheet.getParent());
-  removeEmptyDefaultSheet_(sheet.getParent());
+  installSummaryTrigger_(made.ss);
+  removeEmptyDefaultSheet_(made.ss);
 
   var aprovados = Math.max(made.approved.getLastRow() - 1, 0);
-  Logger.log('Pronto: abas criadas na planilha "' + sheet.getParent().getName() + '".');
+  Logger.log('Pronto: abas criadas na planilha "' + made.ss.getName() + '".');
+  Logger.log(
+    made.periods.length
+      ? 'Abas de matrículas: ' + made.periods.join(', ') + '.'
+      : 'A aba do período (ex.: "2027") aparece no primeiro envio. Para criar já, use a propriedade PERIODO.',
+  );
   Logger.log(
     aprovados
       ? 'Lista de aprovados: ' + aprovados + ' aluno(s).'
@@ -70,18 +90,36 @@ function setup() {
       ? 'Painel: entre em /admin com o login "admin" e a senha ADMIN_SENHA.'
       : 'ATENÇÃO: crie a propriedade ADMIN_SENHA para entrar no painel /admin.',
   );
+  var faltam = fillDistances_(made, 60 * 1000);
+  Logger.log(faltam ? 'Distâncias: faltam ' + faltam + '. Rode calcularDistancias para continuar.' : 'Distâncias em dia.');
+}
+
+/**
+ * Preenche a coluna "Distância da escola (km)" das matrículas que ainda não têm (as antigas, ou as
+ * que o serviço de mapas não respondeu na hora). Pode rodar quantas vezes quiser.
+ */
+function calcularDistancias() {
+  var faltam = fillDistances_(ensureSheets_(), 4 * 60 * 1000);
+  Logger.log(faltam ? 'Faltam ' + faltam + ' matrícula(s): rode de novo.' : 'Pronto: todas as distâncias preenchidas.');
 }
 
 /** Roda sozinho quando alguém edita a planilha (ex.: muda o Status): refaz o resumo. */
 function atualizarResumo(e) {
-  if (e && e.range && e.range.getSheet().getName() !== SHEET_NAME) return;
-  var made = ensureSheets_();
-  writeSummary_(made.summary, made.sheet);
+  if (e && e.range && !isPeriod(e.range.getSheet().getName())) return;
+  writeSummary_(ensureSheets_());
 }
 
 /* ---------- Configuração ---------- */
 
-var SHEET_NAME = 'Matrículas';
+/** Nome da aba única de antes das abas por período: vira a aba do ano dela (ex.: "2026"). */
+var LEGACY_NAME = 'Matrículas';
+/** Aba de matrículas de um período: "2027" (ano) ou "2027.1" / "2027.2" (semestre). */
+var PERIOD_RE = /^\d{4}(\.[12])?$/;
+var LOCAIS_NAME = 'Locais';
+var LOCAIS_COLUMNS = ['Chave', 'Latitude', 'Longitude', 'Encontrado'];
+var DIST_COLUMN = 'Distância da escola (km)';
+/** Endereço da escola para medir a distância (a propriedade ESCOLA_ENDERECO troca). */
+var ESCOLA_ENDERECO = 'Avenida Brasil, Rio Doce, Olinda - PE, 53150-470, Brasil';
 var SUMMARY_NAME = 'Resumo por curso';
 var APPROVED_NAME = 'Aprovados';
 var CONFIG_NAME = 'Config';
@@ -97,7 +135,7 @@ var SESSION_HOURS = 8;
 var HASH_ROUNDS = 1000;
 var MAX_LOGIN_FAILS = 5; // por login, a cada 15 minutos
 var LIST_COLUMN = 'Lista de aprovados';
-var FIXED_COLUMNS = ['Enviado em', 'Protocolo', 'Status', 'Observação', 'Alterado por', 'Alterado em', 'CPF do aluno', LIST_COLUMN].concat(DIPLOMA_COLUMNS);
+var FIXED_COLUMNS = ['Enviado em', 'Protocolo', 'Status', 'Observação', 'Alterado por', 'Alterado em', 'CPF do aluno', LIST_COLUMN, DIST_COLUMN].concat(DIPLOMA_COLUMNS);
 var APPROVED_COLUMNS = ['CPF', 'Data de nascimento', 'Nome', 'Modalidade', 'Curso'];
 var STATUS = ['Matriculado', 'Pendente', 'Cancelado'];
 var TZ = 'America/Recife';
@@ -171,7 +209,7 @@ function mergeHeader(current, columns) {
 }
 
 /** Linha na ordem do cabeçalho da planilha (que pode ter colunas em outra ordem). */
-function buildRow(header, data, protocolo, enviadoEm, lista) {
+function buildRow(header, data, protocolo, enviadoEm, lista, distancia) {
   var byName = {};
   for (var i = 0; i < data.columns.length; i++) byName[data.columns[i]] = data.row[i];
   return header.map(function (col) {
@@ -180,6 +218,7 @@ function buildRow(header, data, protocolo, enviadoEm, lista) {
     if (col === 'Status') return 'Matriculado';
     if (col === 'CPF do aluno') return onlyDigits(data.cpf);
     if (col === LIST_COLUMN) return lista || '';
+    if (col === DIST_COLUMN) return distancia || '';
     return safeCell(byName[col] != null ? byName[col] : '');
   });
 }
@@ -231,6 +270,55 @@ function extractSheetId(raw) {
 
 function makeProtocol(year, n) {
   return 'MAT-' + year + '-' + ('0000' + n).slice(-4);
+}
+
+/** É nome de aba de período ("2027", "2027.1")? */
+function isPeriod(name) {
+  return PERIOD_RE.test(String(name == null ? '' : name).trim());
+}
+
+/**
+ * Período que o formulário mandou, se for válido e perto de agora (do ano passado a daqui a dois
+ * anos): quem chama o script direto não consegue criar abas à toa. Senão, ''.
+ */
+function periodFor(raw, nowYear) {
+  var p = String(raw == null ? '' : raw).trim();
+  if (!isPeriod(p)) return '';
+  var year = Number(p.slice(0, 4));
+  return year >= nowYear - 1 && year <= nowYear + 2 ? p : '';
+}
+
+/** Períodos do mais novo para o mais antigo ("2027.2", "2027.1", "2027", "2026"). */
+function sortPeriods(names) {
+  var key = function (p) {
+    return Number(p.slice(0, 4)) * 10 + (p.length > 4 ? Number(p.slice(5)) : 0);
+  };
+  return names.filter(isPeriod).sort(function (a, b) {
+    return key(b) - key(a);
+  });
+}
+
+/** Chave de um lugar no cache de locais: "bairro|cidade|uf", sem acento e minúsculo. */
+function placeKey(bairro, cidade, uf) {
+  return [bairro, cidade, uf]
+    .map(function (x) {
+      return normText(x);
+    })
+    .join('|');
+}
+
+/** Distância em linha reta (km) entre dois pontos {lat, lng}. */
+function distanceKm(a, b) {
+  var rad = Math.PI / 180;
+  var dLat = (b.lat - a.lat) * rad;
+  var dLng = (b.lng - a.lng) * rad;
+  var h = Math.sin(dLat / 2) * Math.sin(dLat / 2) + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return 6371 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+}
+
+/** "12,3" (uma casa, vírgula), como a planilha em português mostra. */
+function formatKm(km) {
+  return (Math.round(km * 10) / 10).toFixed(1).replace('.', ',');
 }
 
 /* ---------- Lista de aprovados, período e limites (funções puras) ---------- */
@@ -546,6 +634,8 @@ function doPost(e) {
     // A conferência do começo só lê: não entra na fila das gravações. Os contadores de tentativas
     // (CacheService) podem contar a menos numa corrida, o que é aceitável.
     if (data.action === 'check') return json(check_(data));
+    // A distância busca o bairro no serviço de mapas (só na 1ª vez de cada bairro): fora da fila.
+    data._distancia = distanceForData_(ensureSheets_(), data);
     return json(
       withLock_(function () {
         return save_(data);
@@ -601,7 +691,8 @@ function check_(data) {
 
 function save_(data) {
   var made = ensureSheets_();
-  var sheet = made.sheet;
+  var periodo = periodFor(data.periodo, new Date().getFullYear()) || made.periods[0] || String(new Date().getFullYear());
+  var sheet = periodSheet_(made, periodo, true);
   var nascimento = columnValue(data, 'Data de nascimento');
   var g = gate_(made, data.cpf, nascimento);
   if (g.result) return g.result;
@@ -615,9 +706,9 @@ function save_(data) {
 
   var header = ensureHeader_(sheet, data.columns);
   var dataRows = Math.max(sheet.getLastRow() - 1, 0);
-  var protocolo = makeProtocol(new Date().getFullYear(), dataRows + 1);
+  var protocolo = makeProtocol(periodo, dataRows + 1);
   var enviadoEm = stamp_();
-  var row = buildRow(header, data, protocolo, enviadoEm, lista);
+  var row = buildRow(header, data, protocolo, enviadoEm, lista, data._distancia);
   sheet.getRange(dataRows + 2, 1, 1, row.length).setNumberFormat('@').setValues([row]);
   // Mesmo CPF enviou de novo: vale o último envio e os anteriores viram Cancelado.
   cancelPrevious_(sheet, header, data.cpf, dataRows + 2, protocolo);
@@ -629,7 +720,7 @@ function save_(data) {
     if (usedCol > 0)
       made.exceptions.getRange(g.exception.linha, usedCol).setNumberFormat('@').setValue(stamp_() + ' · ' + protocolo);
   }
-  writeSummary_(made.summary, sheet);
+  writeSummary_(made);
   // Para o comprovante: data e hora do envio e os próximos passos que a escola escreveu.
   return { status: 'ok', protocolo: protocolo, enviadoEm: enviadoEm, proximos: readNextSteps_(made.config) };
 }
@@ -719,11 +810,11 @@ function admin_(data) {
   if (!canDo(session.papel, data.action)) return { status: 'sem_permissao' };
   session.nome = session.login === 'admin' ? 'Direção' : user.nome;
 
-  if (data.action === 'painel') return painel_(made, session);
+  if (data.action === 'painel') return painel_(made, session, data.periodo);
   return withLock_(function () {
     var r = runAction_(made, session, data);
     // O painel já volta atualizado: o site não precisa de uma segunda viagem para recarregar.
-    if (r && r.status === 'ok') r.painel = painel_(made, session);
+    if (r && r.status === 'ok') r.painel = painel_(made, session, data.periodo);
     return r;
   });
 }
@@ -782,16 +873,21 @@ function login_(data) {
 }
 
 /** Tudo o que o painel mostra, de uma vez (textos como aparecem na planilha). */
-function painel_(made, session) {
-  var sheet = made.sheet;
-  var lastRow = sheet.getLastRow();
-  var lastCol = Math.max(sheet.getLastColumn(), 1);
+function painel_(made, session, pedido) {
+  // O período pedido pelo painel; sem pedido (ou se não existe), o mais novo.
+  var periodo = made.byName[pedido] && isPeriod(pedido) ? pedido : made.periods[0] || '';
+  var sheet = periodo ? made.byName[periodo] : null;
+  var lastRow = sheet ? sheet.getLastRow() : 0;
+  var lastCol = sheet ? Math.max(sheet.getLastColumn(), 1) : 1;
   var values = lastRow > 0 ? sheet.getRange(1, 1, lastRow, lastCol).getDisplayValues() : [[]];
   var period = readPeriod_(made.config);
   var out = {
     status: 'ok',
     usuario: { nome: session.nome, papel: session.papel },
     hoje: formatKey(todayKey_()),
+    periodo_aba: periodo,
+    periodos: made.periods,
+    comparativo: summaryRows_(made),
     cabecalho: values[0],
     linhas: values.slice(1),
     periodo: { inicio: formatKey(period.start), fim: formatKey(period.end) },
@@ -825,7 +921,8 @@ function painel_(made, session) {
 function setStatus_(made, session, data) {
   var err = statusError(data.status, data.observacao);
   if (err) return { status: 'erro', message: err };
-  var sheet = made.sheet;
+  var sheet = isPeriod(data.periodo) ? made.byName[data.periodo] : made.byName[made.periods[0]];
+  if (!sheet) return { status: 'erro', message: 'Matrícula não encontrada.' };
   var header = ensureHeader_(sheet, []);
   var ip = header.indexOf('Protocolo');
   var lastRow = sheet.getLastRow();
@@ -847,7 +944,7 @@ function setStatus_(made, session, data) {
       'Alterado por': session.nome,
       'Alterado em': stamp_(),
     });
-    writeSummary_(made.summary, sheet);
+    writeSummary_(made);
     return { status: 'ok' };
   }
   return { status: 'erro', message: 'Matrícula não encontrada.' };
@@ -855,7 +952,8 @@ function setStatus_(made, session, data) {
 
 /** SISTEC, registro, folha, livro, conclusão e frequências de uma matrícula (ficha no painel). */
 function setDiplomaStudent_(made, session, data) {
-  var sheet = made.sheet;
+  var sheet = isPeriod(data.periodo) ? made.byName[data.periodo] : made.byName[made.periods[0]];
+  if (!sheet) return { status: 'erro', message: 'Matrícula não encontrada.' };
   var header = ensureHeader_(sheet, []);
   var lastRow = sheet.getLastRow();
   if (lastRow < 2) return { status: 'erro', message: 'Matrícula não encontrada.' };
@@ -1170,17 +1268,202 @@ function ensureSheets_() {
     if (!byName[name]) byName[name] = index === undefined ? ss.insertSheet(name) : ss.insertSheet(name, index);
     return byName[name];
   };
-  var sheet = get(SHEET_NAME, 0);
+  migrateLegacy_(ss, byName);
   var summary = get(SUMMARY_NAME);
   var approved = get(APPROVED_NAME);
   var config = get(CONFIG_NAME);
   var exceptions = get(EXCEPTIONS_NAME);
   var users = get(USERS_NAME);
   var diploma = get(DIPLOMA_NAME);
+  var locais = get(LOCAIS_NAME);
   if (users.getLastRow() === 0) users.getRange(1, 1, 1, USER_COLUMNS.length).setValues([USER_COLUMNS]);
   if (exceptions.getLastRow() === 0) exceptions.getRange(1, 1, 1, EXCEPTION_COLUMNS.length).setValues([EXCEPTION_COLUMNS]);
-  made_ = { sheet: sheet, summary: summary, approved: approved, config: config, exceptions: exceptions, users: users, diploma: diploma };
+  made_ = {
+    ss: ss,
+    byName: byName,
+    periods: sortPeriods(Object.keys(byName)),
+    summary: summary,
+    approved: approved,
+    config: config,
+    exceptions: exceptions,
+    users: users,
+    diploma: diploma,
+    locais: locais,
+  };
   return made_;
+}
+
+/** A aba de um período; com `create`, cria (na frente das outras) se ainda não existe. */
+function periodSheet_(made, periodo, create) {
+  if (made.byName[periodo]) return made.byName[periodo];
+  if (!create) return null;
+  var sheet = made.ss.insertSheet(periodo, 0);
+  made.byName[periodo] = sheet;
+  made.periods = sortPeriods(Object.keys(made.byName));
+  return sheet;
+}
+
+/**
+ * A aba "Matrículas" de antes vira a aba do ano dela: o "Ano de ingresso" da 1ª matrícula, ou o
+ * ano do envio, ou o ano de agora. Vazia, é apagada.
+ */
+function migrateLegacy_(ss, byName) {
+  var legacy = byName[LEGACY_NAME];
+  if (!legacy) return;
+  delete byName[LEGACY_NAME];
+  if (legacy.getLastRow() < 2) {
+    if (legacy.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(legacy);
+    else byName[LEGACY_NAME] = legacy;
+    return;
+  }
+  var width = Math.max(legacy.getLastColumn(), 1);
+  var top = legacy.getRange(1, 1, 2, width).getDisplayValues();
+  var ano = String(top[1][top[0].indexOf('Ano de ingresso')] || '').trim();
+  var enviado = /(\d{4})/.exec(String(top[1][top[0].indexOf('Enviado em')] || ''));
+  var name = isPeriod(ano) ? ano : enviado ? enviado[1] : String(new Date().getFullYear());
+  if (byName[name]) {
+    byName[LEGACY_NAME] = legacy;
+    return;
+  }
+  legacy.setName(name);
+  byName[name] = legacy;
+}
+
+/** Linhas de todas as abas de período: [período, modalidade, curso, matrículas, pendentes]. */
+function summaryRows_(made) {
+  var wanted = ['Modalidade', 'Curso', 'Status'];
+  var out = [];
+  made.periods.forEach(function (periodo) {
+    var sheet = made.byName[periodo];
+    var lastRow = sheet.getLastRow();
+    if (lastRow < 2) return;
+    var head = sheet.getRange(1, 1, 1, Math.max(sheet.getLastColumn(), 1)).getValues()[0];
+    var n = lastRow - 1;
+    var cols = wanted.map(function (name) {
+      var i = head.indexOf(name);
+      return i >= 0 ? sheet.getRange(2, i + 1, n, 1).getValues() : null;
+    });
+    var rows = [];
+    for (var r = 0; r < n; r++)
+      rows.push(
+        cols.map(function (c) {
+          return c ? c[r][0] : '';
+        }),
+      );
+    countByCourse(wanted, rows).forEach(function (t) {
+      out.push([periodo].concat(t));
+    });
+  });
+  return out;
+}
+
+/* ---------- Distância da escola ---------- */
+
+/** Locais já buscados (aba escondida "Locais"), lidos uma vez por pedido. */
+function locais_(made) {
+  if (made.locaisMap) return made.locaisMap;
+  var map = {};
+  var sheet = made.locais;
+  var lastRow = sheet.getLastRow();
+  if (lastRow >= 2)
+    sheet
+      .getRange(2, 1, lastRow - 1, 3)
+      .getValues()
+      .forEach(function (r) {
+        var lat = String(r[1]).replace(',', '.');
+        var lng = String(r[2]).replace(',', '.');
+        map[String(r[0])] = lat === '' ? null : { lat: Number(lat), lng: Number(lng) };
+      });
+  made.locaisMap = map;
+  return map;
+}
+
+/**
+ * Coordenadas de um lugar: do cache ou do serviço de mapas do Google (que grava no cache, até o
+ * "não encontrado", para não buscar de novo). Erro do serviço (ex.: limite do dia) não grava.
+ */
+function placeCoords_(made, key, query) {
+  var map = locais_(made);
+  if (key in map) return map[key];
+  if (typeof Maps === 'undefined') return null;
+  var found = null;
+  var where = 'Não encontrado';
+  try {
+    var r = Maps.newGeocoder().setRegion('br').setLanguage('pt-BR').geocode(query);
+    if (r && r.status === 'OK' && r.results && r.results.length) {
+      var loc = r.results[0].geometry.location;
+      found = { lat: Number(loc.lat), lng: Number(loc.lng) };
+      where = String(r.results[0].formatted_address || '');
+    } else if (!r || r.status !== 'ZERO_RESULTS') return null;
+  } catch (err) {
+    return null;
+  }
+  map[key] = found;
+  var sheet = made.locais;
+  if (sheet.getLastRow() === 0) sheet.getRange(1, 1, 1, LOCAIS_COLUMNS.length).setValues([LOCAIS_COLUMNS]);
+  sheet
+    .getRange(sheet.getLastRow() + 1, 1, 1, 4)
+    .setNumberFormat('@')
+    .setValues([[key, found ? String(found.lat) : '', found ? String(found.lng) : '', where]]);
+  return found;
+}
+
+/** Distância (texto "12,3") da escola até o bairro do aluno; sem bairro achado, até a cidade. */
+function distanceFor_(made, bairro, cidade, uf) {
+  if (!String(cidade || '').trim()) return '';
+  var escola = placeCoords_(made, 'escola', props_().getProperty('ESCOLA_ENDERECO') || ESCOLA_ENDERECO);
+  if (!escola) return '';
+  var lugar = String(bairro || '').trim()
+    ? placeCoords_(made, placeKey(bairro, cidade, uf), bairro + ', ' + cidade + ' - ' + uf + ', Brasil')
+    : null;
+  if (!lugar) lugar = placeCoords_(made, placeKey('', cidade, uf), cidade + ' - ' + uf + ', Brasil');
+  return lugar ? formatKm(distanceKm(escola, lugar)) : '';
+}
+
+function distanceForData_(made, data) {
+  try {
+    return distanceFor_(
+      made,
+      columnValue(data, 'Bairro'),
+      columnValue(data, 'Cidade (Endereço)'),
+      columnValue(data, 'Estado (Endereço)'),
+    );
+  } catch (err) {
+    return '';
+  }
+}
+
+/** Preenche as distâncias que faltam em todas as abas de período. Devolve quantas ainda faltam. */
+function fillDistances_(made, budgetMs) {
+  var until = Date.now() + budgetMs;
+  var faltam = 0;
+  made.periods.forEach(function (periodo) {
+    var sheet = made.byName[periodo];
+    if (sheet.getLastRow() < 2) return;
+    var header = ensureHeader_(sheet, []);
+    var n = sheet.getLastRow() - 1;
+    var col = function (name) {
+      var i = header.indexOf(name);
+      return i >= 0 ? sheet.getRange(2, i + 1, n, 1).getDisplayValues() : null;
+    };
+    var bairros = col('Bairro');
+    var cidades = col('Cidade (Endereço)');
+    var ufs = col('Estado (Endereço)');
+    var dist = col(DIST_COLUMN);
+    var id = header.indexOf(DIST_COLUMN);
+    if (!cidades) return;
+    for (var i = 0; i < n; i++) {
+      if (String(dist[i][0]).trim() || !String(cidades[i][0]).trim()) continue;
+      if (Date.now() > until) {
+        faltam++;
+        continue;
+      }
+      var km = distanceFor_(made, bairros ? bairros[i][0] : '', cidades[i][0], ufs ? ufs[i][0] : 'PE');
+      if (km) sheet.getRange(i + 2, id + 1).setNumberFormat('@').setValue(km);
+      else faltam++;
+    }
+  });
+  return faltam;
 }
 
 /** Aba "Aprovados": cabeçalho e colunas como texto (CPF não perde o zero do começo). */
@@ -1229,6 +1512,14 @@ function setupUsers_(sheet) {
   if (protection.canDomainEdit()) protection.setDomainEdit(false);
 }
 
+/** Aba "Locais": bairros já buscados para a distância. Escondida; pode apagar linhas erradas. */
+function setupLocais_(sheet) {
+  if (sheet.getLastRow() === 0) sheet.getRange(1, 1, 1, LOCAIS_COLUMNS.length).setValues([LOCAIS_COLUMNS]);
+  sheet.getRange(1, 1, 1, LOCAIS_COLUMNS.length).setBackground(BLUE).setFontColor(CREAM).setFontWeight('bold');
+  sheet.setFrozenRows(1);
+  sheet.hideSheet();
+}
+
 /** Aba "Diploma": a configuração do diploma, salva pelo painel (não edite à mão). */
 function setupDiploma_(sheet) {
   if (sheet.getLastRow() === 0) {
@@ -1265,55 +1556,45 @@ function installSummaryTrigger_(ss) {
 }
 
 /**
- * Reescreve os números da aba de resumo. Lê só as colunas Modalidade, Curso e Status (não a
- * matrícula inteira) e não mexe na formatação, que o `setup` aplica uma vez (styleSummary_).
+ * Reescreve os números da aba de resumo: uma linha por período, modalidade e curso, e o total do
+ * período mais novo. Lê só as colunas Modalidade, Curso e Status e não mexe na formatação, que o
+ * `setup` aplica uma vez (styleSummary_).
  */
-function writeSummary_(summary, sheet) {
-  var lastRow = sheet.getLastRow();
-  var wanted = ['Modalidade', 'Curso', 'Status'];
-  var rows = [];
-  if (lastRow > 1) {
-    var head = sheet.getRange(1, 1, 1, Math.max(sheet.getLastColumn(), 1)).getValues()[0];
-    var n = lastRow - 1;
-    var cols = wanted.map(function (name) {
-      var i = head.indexOf(name);
-      return i >= 0 ? sheet.getRange(2, i + 1, n, 1).getValues() : null;
-    });
-    for (var r = 0; r < n; r++)
-      rows.push(
-        cols.map(function (c) {
-          return c ? c[r][0] : '';
-        }),
-      );
-  }
-  var table = countByCourse(wanted, rows);
+function writeSummary_(made) {
+  var summary = made.summary;
+  var table = summaryRows_(made);
+  var latest = made.periods[0] || '';
   var total = 0;
   var pending = 0;
   table.forEach(function (t) {
-    total += t[2];
-    pending += t[3];
+    if (t[0] !== latest) return;
+    total += t[3];
+    pending += t[4];
   });
 
   summary.clearContents();
-  summary.getRange('A1:D1').setValues([['Modalidade', 'Curso', 'Matrículas', 'Pendentes']]);
-  if (table.length) summary.getRange(2, 1, table.length, 4).setValues(table);
+  summary.getRange('A1:E1').setValues([['Ano/semestre', 'Modalidade', 'Curso', 'Matrículas', 'Pendentes']]);
+  if (table.length) summary.getRange(2, 1, table.length, 5).setValues(table);
   else summary.getRange('A2').setValue('Sem matrículas ainda');
-  summary.getRange('F1:G2').setValues([
-    ['Total', 'Pendentes'],
+  summary.getRange('G1:H2').setValues([
+    ['Total ' + latest, 'Pendentes ' + latest],
     [total, pending],
   ]);
 }
 
 /** Formatação da aba de resumo (uma vez, no setup). */
 function styleSummary_(summary) {
-  summary.getRange('A1:G1').setBackground(BLUE).setFontColor(CREAM).setFontWeight('bold');
-  summary.getRange('E1').setBackground(null);
-  summary.getRange('F2:G2').setFontSize(18).setFontWeight('bold').setFontColor(PINK);
-  summary.setColumnWidth(1, 140);
-  summary.setColumnWidth(2, 200);
-  summary.setColumnWidth(3, 110);
+  summary.getRange('A1:H1').setBackground(BLUE).setFontColor(CREAM).setFontWeight('bold');
+  summary.getRange('F1').setBackground(null);
+  summary.getRange('G2:H2').setFontSize(18).setFontWeight('bold').setFontColor(PINK);
+  summary.setColumnWidth(1, 120);
+  summary.setColumnWidth(2, 140);
+  summary.setColumnWidth(3, 200);
   summary.setColumnWidth(4, 110);
-  summary.setColumnWidth(5, 24);
+  summary.setColumnWidth(5, 110);
+  summary.setColumnWidth(6, 24);
+  summary.setColumnWidth(7, 140);
+  summary.setColumnWidth(8, 140);
   summary.setFrozenRows(1);
 }
 
@@ -1415,6 +1696,12 @@ if (typeof module !== 'undefined') {
     statusError: statusError,
     diplomaError: diplomaError,
     checkApprovedLines: checkApprovedLines,
+    isPeriod: isPeriod,
+    periodFor: periodFor,
+    sortPeriods: sortPeriods,
+    placeKey: placeKey,
+    distanceKm: distanceKm,
+    formatKm: formatKm,
     STATUS: STATUS,
     FIXED_COLUMNS: FIXED_COLUMNS,
   };

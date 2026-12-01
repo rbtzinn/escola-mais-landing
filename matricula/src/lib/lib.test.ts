@@ -17,6 +17,7 @@ import {
 } from './masks';
 import { cleanName, nameError } from './names';
 import { toRow } from './row';
+import { fullValues } from '@/test/fixture';
 import {
   adulto,
   buildSteps,
@@ -304,6 +305,10 @@ describe('modalidade, curso e maioridade', () => {
     );
     expect(configFor('Subsequente').periodo).toBe('2027.1');
     expect(configFor('Integrado').titulo).toBe('2027 Matrícula Integrado ETE Chico Science');
+  });
+  it('colunas do endereço que o script usa para a distância', () => {
+    const { columns } = toRow(buildSteps(CONFIG), fullValues());
+    expect(columns).toEqual(expect.arrayContaining(['Bairro', 'Cidade (Endereço)', 'Estado (Endereço)']));
   });
   it('endereços: modalidade e painel', () => {
     expect(modalidadeFromPath('/subsequente')).toBe('Subsequente');

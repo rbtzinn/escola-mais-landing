@@ -67,17 +67,20 @@ describe('Apps Script de ponta a ponta (planilha falsa)', () => {
     const env = loadScript({ matriculas: existing(30) });
     expect(env.doPost({ action: 'ping' })).toEqual({ status: 'ok' });
     expect(env.stats).toEqual({ locks: 0, getSheets: 0 });
-    expect(env.sheet('Matrículas').stats.calls).toBe(0);
+    expect(env.ss.sheets.every((sh) => sh.stats.calls === 0)).toBe(true);
   });
 
   it('conferência do CPF não entra na fila e lê só as colunas que precisa', () => {
     const env = loadScript({ matriculas: existing(30), aprovados: APROVADOS });
+    env.setup(); // a aba "Matrículas" vira "2026" uma vez só
+    for (const sh of env.ss.sheets) sh.stats.cellsRead = 0;
+    env.stats.getSheets = 0;
     const r = env.doPost({ action: 'check', token: 't', cpf: CPF, nascimento: '15/03/2010' });
     expect(r).toMatchObject({ status: 'ok' });
     expect(env.stats.locks).toBe(0);
     expect(env.stats.getSheets).toBe(1); // as abas vêm numa chamada só
     // Cabeçalho (1 linha) + 2 colunas × 30 alunos, e não as 111 colunas × 31 linhas.
-    expect(env.sheet('Matrículas').stats.cellsRead).toBeLessThan(HEADER.length + 2 * 30 + 1);
+    expect(env.sheet('2026').stats.cellsRead).toBeLessThan(HEADER.length + 2 * 30 + 1);
   });
 
   it('conferência deixa passar quem não está na lista; token errado é recusado', () => {
@@ -95,7 +98,7 @@ describe('Apps Script de ponta a ponta (planilha falsa)', () => {
     const r = env.doPost(envelope());
     expect(r).toMatchObject({ status: 'ok', protocolo: 'MAT-2026-0004' });
     expect(env.stats.locks).toBe(1);
-    const sheet = env.sheet('Matrículas');
+    const sheet = env.sheet('2026');
     expect(sheet.grid[4].slice(0, 7)).toMatchObject({
       1: 'MAT-2026-0004',
       2: 'Matriculado',
@@ -105,8 +108,9 @@ describe('Apps Script de ponta a ponta (planilha falsa)', () => {
     expect(resumo.stats.clear).toBe(0);
     expect(resumo.stats.clearContents).toBeGreaterThan(0);
     // 3 já existentes: Matriculado, Pendente, Cancelado; mais a nova (Matriculado) = 3 ativas, 1 pendente.
-    expect(resumo.grid[1].slice(0, 4)).toEqual(['Integrado', 'Farmácia', 3, 1]);
-    expect(resumo.grid[1].slice(5)).toEqual([3, 1]); // Total e Pendentes
+    expect(resumo.grid[1].slice(0, 5)).toEqual(['2026', 'Integrado', 'Farmácia', 3, 1]);
+    expect(resumo.grid[0].slice(6)).toEqual(['Total 2026', 'Pendentes 2026']);
+    expect(resumo.grid[1].slice(6)).toEqual([3, 1]);
     const head = sheet.grid[0] as string[];
     expect(sheet.grid[4][head.indexOf('Lista de aprovados')]).toBe('Sim');
   });
@@ -115,12 +119,12 @@ describe('Apps Script de ponta a ponta (planilha falsa)', () => {
     const env = loadScript({ matriculas: existing(3), aprovados: APROVADOS });
     const outro = '111.444.777-35';
     expect(env.doPost(envelope({ cpf: outro }))).toMatchObject({ status: 'ok' });
-    const sheet = env.sheet('Matrículas');
+    const sheet = env.sheet('2026');
     const head = sheet.grid[0] as string[];
     expect(sheet.grid[4][head.indexOf('Lista de aprovados')]).toBe('Não');
     const vazio = loadScript({ matriculas: existing(3) });
     vazio.doPost(envelope());
-    const s2 = vazio.sheet('Matrículas');
+    const s2 = vazio.sheet('2026');
     expect(s2.grid[4][(s2.grid[0] as string[]).indexOf('Lista de aprovados')]).toBe('Sem lista');
   });
 
@@ -128,7 +132,7 @@ describe('Apps Script de ponta a ponta (planilha falsa)', () => {
     const env = loadScript({ matriculas: existing(3), aprovados: APROVADOS });
     expect(env.doPost(envelope())).toMatchObject({ protocolo: 'MAT-2026-0004' });
     expect(env.doPost(envelope())).toMatchObject({ protocolo: 'MAT-2026-0005' });
-    const sheet = env.sheet('Matrículas');
+    const sheet = env.sheet('2026');
     expect(sheet.grid[4][2]).toBe('Cancelado');
     expect(sheet.grid[4][3]).toBe('Substituída por MAT-2026-0005');
     expect(sheet.grid[5][2]).toBe('Matriculado');
@@ -290,5 +294,67 @@ describe('Apps Script de ponta a ponta (planilha falsa)', () => {
     expect(env.doPost({ action: 'login', login: 'admin', senha: 'errada' })).toEqual({
       status: 'login_invalido',
     });
+  });
+
+  it('abas por período: 2027 nasce no 1º envio, o painel escolhe o período e a distância vem do bairro', () => {
+    const coords: Record<string, { lat: number; lng: number }> = {
+      escola: { lat: -7.97, lng: -34.84 },
+      'Peixinhos, Olinda - PE, Brasil': { lat: -8.01, lng: -34.88 },
+      'Recife - PE, Brasil': { lat: -8.06, lng: -34.88 },
+    };
+    const env = loadScript({
+      matriculas: existing(3),
+      aprovados: APROVADOS,
+      geocode: (q) => (q.startsWith('Avenida Brasil') ? coords.escola : (coords[q] ?? null)),
+    });
+    const endereco = (bairro: string, cidade: string) =>
+      envelope({
+        periodo: '2027',
+        columns: ['Modalidade', 'Curso', 'Seu nome completo', 'Data de nascimento', 'Bairro', 'Cidade (Endereço)', 'Estado (Endereço)'],
+        row: ['Integrado', 'Farmácia', 'Ana Souza', '15/03/2010', bairro, cidade, 'PE'],
+      });
+    expect(env.doPost(endereco('Peixinhos', 'Olinda'))).toMatchObject({ status: 'ok', protocolo: 'MAT-2027-0001' });
+    expect(env.ss.sheets[0].name).toBe('2027'); // na frente
+    const s27 = env.sheet('2027');
+    const head = s27.grid[0] as string[];
+    const km = Number(String(s27.grid[1][head.indexOf('Distância da escola (km)')]).replace(',', '.'));
+    expect(km).toBeGreaterThan(5);
+    expect(km).toBeLessThan(7);
+    // Mesmo bairro de novo: já está na aba Locais, não busca outra vez.
+    const antes = env.geocodes.length;
+    env.doPost(envelope({ ...endereco('Peixinhos', 'Olinda'), cpf: '111.444.777-35' }));
+    expect(env.geocodes.length).toBe(antes);
+    // Bairro que o mapa não acha: fica a distância até a cidade.
+    env.doPost(envelope({ ...endereco('Bairro Inventado', 'Recife'), cpf: '935.411.347-80' }));
+    expect(s27.grid[3][head.indexOf('Distância da escola (km)')]).not.toBe('');
+    expect(env.sheet('Locais').grid.map((r) => r[0])).toContain('bairro inventado|recife|pe');
+
+    const sessao = login(env);
+    const p = env.doPost({ action: 'painel', sessao }) as {
+      periodo_aba: string;
+      periodos: string[];
+      linhas: string[][];
+      comparativo: unknown[][];
+    };
+    expect(p.periodo_aba).toBe('2027');
+    expect(p.periodos).toEqual(['2027', '2026']);
+    expect(p.linhas).toHaveLength(3);
+    expect(p.comparativo).toContainEqual(['2027', 'Integrado', 'Farmácia', 3, 0]);
+    expect(p.comparativo).toContainEqual(['2026', 'Integrado', 'Farmácia', 2, 1]);
+    const p26 = env.doPost({ action: 'painel', sessao, periodo: '2026' }) as { linhas: string[][] };
+    expect(p26.linhas[0][1]).toBe('MAT-2026-0001');
+    // Mudar o status de uma matrícula de 2026 pelo painel aberto em 2026.
+    const r = env.doPost({ action: 'status', sessao, periodo: '2026', protocolo: 'MAT-2026-0001', status: 'Pendente', observacao: 'falta RG' }) as {
+      status: string;
+      painel: { periodo_aba: string };
+    };
+    expect(r).toMatchObject({ status: 'ok', painel: { periodo_aba: '2026' } });
+    expect(env.sheet('2026').grid[1][2]).toBe('Pendente');
+  });
+
+  it('envio com período fora de hora não cria aba à toa', () => {
+    const env = loadScript({ matriculas: existing(1) });
+    env.doPost(envelope({ periodo: '2099' }));
+    expect(env.ss.sheets.map((s) => s.name)).not.toContain('2099');
   });
 });

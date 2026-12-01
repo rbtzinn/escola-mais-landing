@@ -72,8 +72,8 @@ describe('Apps Script (funções puras)', () => {
     // Planilha com colunas em outra ordem e uma coluna nova no formulário.
     const h2 = gs.mergeHeader([...gs.FIXED_COLUMNS, 'Seu nome completo', 'Curso'], [...data.columns, 'Nova']);
     expect(h2.slice(-3)).toEqual(['Seu nome completo', 'Curso', 'Nova']);
-    const row = gs.buildRow(h2, data, 'MAT-2026-0001', '23/11/2026 10:00', 'Sim');
-    expect(row).toEqual(['23/11/2026 10:00', 'MAT-2026-0001', 'Matriculado', '', '', '', '52998224725', 'Sim', '', '', '', '', '', '', 'Ana Souza', 'Nutrição', '']);
+    const row = gs.buildRow(h2, data, 'MAT-2026-0001', '23/11/2026 10:00', 'Sim', '4,2');
+    expect(row).toEqual(['23/11/2026 10:00', 'MAT-2026-0001', 'Matriculado', '', '', '', '52998224725', 'Sim', '4,2', '', '', '', '', '', '', 'Ana Souza', 'Nutrição', '']);
     // Planilha antiga, sem as colunas novas: elas entram no fim.
     expect(gs.mergeHeader(['Enviado em', 'Protocolo', 'CPF do aluno', 'Curso'], ['Curso']).slice(4)).toEqual([
       'Status',
@@ -81,6 +81,7 @@ describe('Apps Script (funções puras)', () => {
       'Alterado por',
       'Alterado em',
       'Lista de aprovados',
+      'Distância da escola (km)',
       'Código SISTEC',
       'Registro escolar',
       'Folha',
@@ -88,6 +89,28 @@ describe('Apps Script (funções puras)', () => {
       'Data de conclusão',
       'Semestres e frequências',
     ]);
+  });
+  it('períodos: nome da aba, envio recusado se longe de agora e ordem do mais novo', () => {
+    expect(gs.isPeriod('2027')).toBe(true);
+    expect(gs.isPeriod('2027.1')).toBe(true);
+    expect(gs.isPeriod('2027.3')).toBe(false);
+    expect(gs.isPeriod('Matrículas')).toBe(false);
+    expect(gs.periodFor('2027.1', 2026)).toBe('2027.1');
+    expect(gs.periodFor(' 2027 ', 2026)).toBe('2027');
+    expect(gs.periodFor('2035', 2026)).toBe('');
+    expect(gs.periodFor('=HACK()', 2026)).toBe('');
+    expect(gs.sortPeriods(['Config', '2026', '2027.1', '2027', '2027.2'])).toEqual(['2027.2', '2027.1', '2027', '2026']);
+    expect(gs.makeProtocol('2027.1', 7)).toBe('MAT-2027.1-0007');
+  });
+  it('distância: chave do lugar, linha reta e formato com vírgula', () => {
+    expect(gs.placeKey('Rio Doce', 'Olinda', 'PE')).toBe('rio doce|olinda|pe');
+    expect(gs.placeKey(' JARDIM  ATLÂNTICO', 'Olinda', 'pe')).toBe('jardim atlantico|olinda|pe');
+    // Recife (Marco Zero) a Olinda (Alto da Sé): uns 6 km.
+    const km = gs.distanceKm({ lat: -8.0631, lng: -34.8711 }, { lat: -8.0136, lng: -34.8553 });
+    expect(km).toBeGreaterThan(5);
+    expect(km).toBeLessThan(6.5);
+    expect(gs.formatKm(12.345)).toBe('12,3');
+    expect(gs.formatKm(0.04)).toBe('0,0');
   });
   it('acha CPF repetido e numera o protocolo', () => {
     expect(gs.findCpfRow(['11144477735', '529.982.247-25'], '52998224725')).toBe(1);
