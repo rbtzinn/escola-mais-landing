@@ -10,7 +10,8 @@ export interface Session {
   exp: number;
 }
 
-const KEY = 'admin:sessao';
+/** Uma sessão por formulário: cada um tem a sua planilha e os seus usuários. */
+const KEY = `admin:sessao:${CONFIG.slug}`;
 
 export function loadSession(now = Date.now()): Session | null {
   try {

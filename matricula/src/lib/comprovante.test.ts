@@ -9,7 +9,7 @@ import { buildSteps } from './schema';
 const steps = buildSteps(CONFIG);
 const base = {
   cabecalho: CONFIG.cabecalho,
-  ano: 2026,
+  ano: '2026',
   protocolo: 'MAT-2026-0007',
   enviadoEm: '26/11/2026 10:00',
   proximos: 'Entregue na secretaria, até 10/02: RG, CPF e comprovante de residência.',

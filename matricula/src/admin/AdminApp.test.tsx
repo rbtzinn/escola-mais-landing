@@ -101,7 +101,7 @@ describe('painel administrativo', () => {
       within(bar)
         .getAllByRole('button')
         .map((b) => b.textContent),
-    ).toEqual(['Visão geral', 'Matrículas', 'Diploma', 'Mais']);
+    ).toEqual(['Visão geral', 'Gráficos', 'Matrículas', 'Diploma', 'Mais']);
     await user.click(within(bar).getByRole('button', { name: 'Mais' }));
     const mais = screen.getByRole('dialog', { name: 'Mais' });
     await user.click(within(mais).getByRole('button', { name: /^Período/ }));
@@ -109,7 +109,7 @@ describe('painel administrativo', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Período' })).toBeInTheDocument();
   });
 
-  it('coordenação só vê visão geral e matrículas', async () => {
+  it('coordenação só vê visão geral, gráficos e matrículas', async () => {
     const user = userEvent.setup();
     await entrar(user, 'coordenacao');
     const nav = screen.getByRole('navigation', { name: 'Seções do painel' });
@@ -117,7 +117,7 @@ describe('painel administrativo', () => {
       within(nav)
         .getAllByRole('button')
         .map((b) => b.textContent),
-    ).toEqual(['Visão geral', 'Matrículas']);
+    ).toEqual(['Visão geral', 'Gráficos', 'Matrículas']);
   });
 
   it('marcar Pendente exige motivo e grava o status', async () => {
@@ -237,6 +237,72 @@ describe('painel administrativo', () => {
     await user.click(screen.getByRole('button', { name: 'Atualizar' }));
     expect(await screen.findByText('Sua sessão acabou. Entre de novo.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Entrar' })).toBeInTheDocument();
+  });
+
+  it('gráficos: onde moram, distância e comparar anos; trocar o ano pede a outra aba', async () => {
+    const user = userEvent.setup();
+    const h = [
+      ...header,
+      'Bairro',
+      'Cidade (Endereço)',
+      'Estado (Endereço)',
+      'Distância da escola (km)',
+    ];
+    const base = panel('direcao');
+    const com = (periodo: string) => ({
+      ...base,
+      cabecalho: h,
+      linhas: base.linhas.map((l, i) => [
+        ...l,
+        i ? 'Peixinhos' : 'Rio Doce',
+        'Olinda',
+        'PE',
+        i ? '5,8' : '1,2',
+      ]),
+      periodo_aba: periodo,
+      periodos: ['2027', '2026'],
+      comparativo: [
+        ['2027', 'Integrado', 'Farmácia', 1, 0],
+        ['2026', 'Integrado', 'Farmácia', 4, 0],
+      ],
+      locais: {
+        escola: [-7.97, -34.84],
+        'rio doce|olinda|pe': [-7.97, -34.85],
+        'peixinhos|olinda|pe': [-8.01, -34.88],
+      },
+    });
+    api.mockImplementation(async (action: string, body: { periodo?: string }) => {
+      if (action === 'login')
+        return {
+          status: 'ok',
+          sessao: 's',
+          nome: 'Maria',
+          papel: 'direcao',
+          exp: Date.now() + 1e6,
+        };
+      if (action === 'painel') return com(body.periodo ?? '2027');
+      return { status: 'ok' };
+    });
+    render(<AdminApp />);
+    await user.type(screen.getByLabelText('Login'), 'maria');
+    await user.type(screen.getByLabelText('Senha'), 'certa1234');
+    await user.click(screen.getByRole('button', { name: 'Entrar' }));
+    await screen.findByRole('heading', { name: 'Visão geral' });
+    await user.click(
+      within(screen.getByRole('navigation', { name: 'Seções do painel' })).getByRole('button', {
+        name: /Gráficos/,
+      }),
+    );
+    expect(screen.getByRole('heading', { name: 'Onde moram' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: /Mapa de distância/ })).toBeInTheDocument();
+    expect(screen.getByText('Até 2 km')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Comparar anos' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '2027' })).toHaveAttribute('aria-pressed', 'true');
+    await user.click(screen.getByRole('button', { name: '2026' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '2026' })).toHaveAttribute('aria-pressed', 'true'),
+    );
+    expect(api).toHaveBeenCalledWith('painel', { periodo: '2026' }, 's');
   });
 });
 

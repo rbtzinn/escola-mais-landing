@@ -9,7 +9,8 @@ import type { Step, Values } from './schema';
  */
 export interface ComprovanteData {
   cabecalho: string[];
-  ano: number;
+  /** Ano ou semestre da matrícula ("2027", "2027.1"). */
+  ano: string;
   protocolo: string;
   enviadoEm: string;
   /** Linhas em destaque no topo (aluno, CPF, curso...). */

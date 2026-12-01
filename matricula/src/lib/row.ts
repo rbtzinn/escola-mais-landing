@@ -46,6 +46,7 @@ export function toRow(
         } else {
           val = text(f.id);
           if (f.other && val === OUTRO) val = `Outro: ${text(`${f.id}_outro`)}`;
+          if (f.upper) val = val.toLocaleUpperCase('pt-BR');
         }
       }
       push((count.get(f.label) ?? 0) > 1 ? `${f.label} (${step.short})` : f.label, val, f.id);

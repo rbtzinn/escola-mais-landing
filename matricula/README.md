@@ -17,18 +17,45 @@ Formulário de matrícula da **ETE Chico Science**, feito para substituir o Goog
 - **Opções arrumadas:** sexo com as duas opções, cor/raça no padrão do Censo Escolar, tipo sanguíneo num campo só e faixas de renda pelo salário mínimo do ano.
 - **Rascunho:** o que foi digitado fica salvo no aparelho até enviar. A revisão final tem "Editar" em cada etapa.
 
+## Dois formulários: Integrado e Subsequente
+
+São dois links no mesmo site, cada um gravando na **sua planilha**:
+
+| Formulário | Link | Painel | Planilha |
+| --- | --- | --- | --- |
+| 2027 Matrícula Integrado ETE Chico Science | `/integrado` (e o antigo `/`) | `/integrado/admin` (e o antigo `/admin`) | `VITE_APPS_SCRIPT_URL` (ou `VITE_APPS_SCRIPT_URL_INTEGRADO`) |
+| 2027.1 Matrícula Subsequente ETE Chico Science | `/subsequente` | `/subsequente/admin` | `VITE_APPS_SCRIPT_URL_SUBSEQUENTE` |
+
+A modalidade vem do link (o aluno não escolhe) e só aparecem os cursos dela. O rascunho e o login do painel são separados por formulário. O token pode ser o mesmo (`VITE_FORM_TOKEN`) ou um por formulário (`VITE_FORM_TOKEN_INTEGRADO`, `VITE_FORM_TOKEN_SUBSEQUENTE`).
+
+Na planilha, cada **ano** (Integrado: `2027`) ou **semestre** (Subsequente: `2027.1`, depois `2027.2`) tem a sua aba; a aba antiga "Matrículas" vira `2026`. O painel abre no período mais novo e tem botões para ver os anteriores.
+
 ## Configuração anual
 
 Em [`src/config.ts`](./src/config.ts):
 
+- período e título de cada formulário (`FORMULARIOS`: `2027` e `2027.1`): ao trocar, o próximo envio já cria a aba nova na planilha;
 - escola e logo (`public/logo-ete.webp`);
-- ano;
 - cursos por modalidade (Integrado: Nutrição e Dietética, Farmácia; Subsequente: Farmácia, Enfermagem);
-- salário mínimo.
+- salário mínimo (hoje R$ 1.518).
 
-## Integrado e Subsequente
+## Gráficos do painel
 
-O aluno escolhe a modalidade e só vê os cursos dela. No **Integrado** aparece a etapa "Seu ensino fundamental" (escola, cidade, estado e ano de conclusão), que vai para o diploma.
+Aba **Gráficos** (direção e coordenação), do período escolhido, só matrículas ativas:
+
+- **Onde moram:** por cidade e por bairro;
+- **Distância da escola:** faixas (até 2, 2 a 5, 5 a 10, 10 a 20 e mais de 20 km), a média e um mapa simples (a escola no centro, anéis de distância e um círculo por bairro). A distância é em linha reta, pelo bairro e pela cidade, calculada pelo script da planilha (coluna "Distância da escola (km)");
+- **Perfil:** idade, sexo, cor ou raça, renda e escola do ensino médio (Subsequente);
+- **Comparar anos:** matrículas por curso em cada ano ou semestre.
+
+## Integrado e Subsequente: o que muda no formulário
+
+Cada link mostra só os cursos da sua modalidade.
+
+As perguntas seguem os formulários do Google Forms que a escola usava:
+
+- **Integrado:** o questionário completo; "Outro" em Sexo e "Sozinho(a)" em "Com quem você mora?".
+- **Subsequente:** mais curto, como o formulário de 2026.1. Não tem tipo sanguíneo, telefone fixo, atividade física, exposições, a grade "quero aprender ou compartilhar", trabalho em grupo nem a etapa "Seu futuro". Dos pais, só nome, situação (viva, falecida…) e profissão. Tem "Pública e particular" em onde fez o ensino médio, e o nome do aluno vai para a planilha em MAIÚSCULAS. No **Integrado** aparece a etapa "Seu ensino fundamental" (escola, cidade, estado e ano de conclusão), que vai para o diploma.
 
 No **Subsequente**, para quem já terminou o ensino médio:
 
@@ -88,6 +115,7 @@ Crie um **projeto novo** na Vercel a partir deste mesmo repositório, com **Root
   - `submit`: envio e conferência do período;
   - `adminApi`, `adminData`: sessão, chamadas e números do painel;
   - `diploma`, `diplomaConfig`: dados, numeração e preenchimento do diploma.
+- `charts`: números dos gráficos do painel;
 - `src/admin/`: o painel `/admin` (carregado à parte; quem só se matricula não baixa).
 - `src/components/`: `FieldView` (desenha cada tipo de campo), `Choices` (opções em botões) e `ui/` (lista e busca acessíveis, copiadas do Escola+).
 - `apps-script/Code.js`: o script da planilha (cole no editor do Google).

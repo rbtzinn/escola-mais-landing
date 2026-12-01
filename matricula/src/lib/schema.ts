@@ -50,6 +50,10 @@ export interface Field {
   /** Para CPFs: não pode ser igual a estes outros CPFs. */
   differentFrom?: string[];
   autoComplete?: string;
+  /** Resposta já definida pelo formulário (ex.: a modalidade, pelo link): só aparece, sem escolher. */
+  locked?: boolean;
+  /** Vai para a planilha em MAIÚSCULAS (ex.: o nome do aluno no Subsequente). */
+  upper?: boolean;
 }
 
 export interface Step {
@@ -186,6 +190,51 @@ const brasil = (v: Values) => str(v, 'nasc_pais') === 'Brasil';
 
 /** As etapas do formulário. Também definem as colunas da planilha, na mesma ordem. */
 export function buildSteps(config: Config): Step[] {
+  const steps = allSteps(config);
+  return config.modalidade === 'Subsequente' ? forSubsequente(steps) : steps;
+}
+
+/**
+ * Perguntas que o formulário do Subsequente não tem (como no Google Forms da escola): tipo
+ * sanguíneo, telefone fixo, dos pais só nome, situação e profissão, e um questionário mais curto.
+ */
+const FORA_DO_SUBSEQUENTE = new Set([
+  'aluno_sangue',
+  'aluno_telefone',
+  ...['mae', 'pai'].flatMap((p) => ['cpf', 'rg', 'rg_orgao', 'celular', 'email', 'escolaridade'].map((c) => `${p}_${c}`)),
+  'atividade_fisica',
+  'cultura',
+  'interesses',
+  'trabalho_grupo',
+  'pensa_futuro',
+  'quer_ser',
+  'superior',
+  'superior_area',
+]);
+
+/** Recursos de sala que o Subsequente pergunta (sem teatro, música, robótica...). */
+const RECURSOS_SUBSEQUENTE = ['Trabalho individual', 'Trabalho em grupo', 'Seminários e rodas de conversa', 'Dinâmicas e vivências', 'Filmes', 'Palestras com profissionais', 'Visita a ambientes de trabalho', 'Campanhas sociais e solidárias', 'Internet', 'Vídeos'];
+
+function forSubsequente(steps: Step[]): Step[] {
+  return steps
+    .map((s) => ({
+      ...s,
+      description:
+        s.id === 'inicio'
+          ? 'Leva uns 10 minutos. Tenha à mão: seu RG e CPF, um comprovante de endereço com CEP e os dados do seu histórico do ensino médio. O que você digitar fica salvo neste aparelho até enviar.'
+          : s.description,
+      fields: s.fields
+        .filter((f) => !FORA_DO_SUBSEQUENTE.has(f.id))
+        .map((f) => {
+          if (f.id === 'aluno_nome') return { ...f, upper: true, hint: 'Igual ao do RG. Vai para a planilha em letras maiúsculas.' };
+          if (f.id === 'recursos') return { ...f, options: RECURSOS_SUBSEQUENTE };
+          return f;
+        }),
+    }))
+    .filter((s) => s.fields.length > 0);
+}
+
+function allSteps(config: Config): Step[] {
   return [
     {
       id: 'inicio',
@@ -226,16 +275,18 @@ export function buildSteps(config: Config): Step[] {
           id: 'modalidade',
           label: 'Modalidade',
           kind: 'choice',
-          options: Object.keys(config.cursos),
-          clears: ['curso'],
-          hint: 'Integrado: junto com o ensino médio. Subsequente: para quem já terminou o ensino médio.',
+          options: [config.modalidade],
+          locked: true,
+          hint:
+            config.modalidade === 'Subsequente'
+              ? 'Para quem já terminou o ensino médio.'
+              : 'O curso técnico junto com o ensino médio.',
         },
         {
           id: 'curso',
           label: 'Curso',
           kind: 'choice',
-          optionsFrom: (v) => config.cursos[str(v, 'modalidade')] ?? [],
-          showIf: (v) => !!str(v, 'modalidade'),
+          options: config.cursos[config.modalidade] ?? [],
         },
       ],
     },
@@ -245,7 +296,8 @@ export function buildSteps(config: Config): Step[] {
       short: 'Você',
       fields: [
         { id: 'aluno_nome', label: 'Seu nome completo', kind: 'name', hint: 'Igual ao do RG ou da certidão.', autoComplete: 'name' },
-        { id: 'aluno_sexo', label: 'Sexo', kind: 'choice', options: ['Feminino', 'Masculino'] },
+        // O Integrado tem "Outro" em Sexo, como no formulário da escola; o Subsequente, não.
+        { id: 'aluno_sexo', label: 'Sexo', kind: 'choice', options: ['Feminino', 'Masculino'], other: config.modalidade === 'Integrado' },
         {
           id: 'aluno_cor',
           label: 'Cor ou raça',
@@ -297,7 +349,7 @@ export function buildSteps(config: Config): Step[] {
       showIf: subsequente,
       fields: [
         { id: 'em_escola', label: 'Escola onde terminou o ensino médio', kind: 'text' },
-        { id: 'em_tipo', label: 'Essa escola era', kind: 'choice', options: ['Pública', 'Particular'] },
+        { id: 'em_tipo', label: 'Essa escola era', kind: 'choice', options: ['Pública', 'Particular', 'Pública e particular'], hint: 'Do 1º ao 3º ano do ensino médio.' },
         { id: 'em_uf', label: 'Estado da escola', kind: 'uf', clears: ['em_cidade'] },
         { id: 'em_cidade', label: 'Cidade da escola', kind: 'city', ufField: 'em_uf', showIf: (v) => !!str(v, 'em_uf') },
         {
@@ -370,7 +422,8 @@ export function buildSteps(config: Config): Step[] {
           id: 'mora_com',
           label: 'Com quem você mora?',
           kind: 'multi',
-          options: ['Mãe', 'Pai', 'Avós', 'Tios', 'Irmãos'],
+          options: ['Sozinho(a)', 'Mãe', 'Pai', 'Avós', 'Tios', 'Irmãos'],
+          exclusive: 'Sozinho(a)',
           other: true,
           hint: 'Marque todos.',
         },
@@ -427,7 +480,7 @@ export function buildSteps(config: Config): Step[] {
         { id: 'percurso', label: 'Quanto tempo você leva de casa até a escola?', kind: 'choice', options: ['Menos de 30 minutos', 'De 30 minutos a 1 hora', 'Mais de 1 hora'] },
         { id: 'transporte', label: 'Como você chega à escola?', kind: 'multi', options: ['A pé', 'Ônibus', 'Metrô', 'Carro', 'Moto', 'Bicicleta'], other: true, hint: 'Marque todos.' },
         { id: 'atividade_fisica', label: 'Que atividade física você faz fora da escola?', kind: 'multi', options: ['Nenhuma', 'Natação', 'Academia', 'Vôlei', 'Futebol', 'Judô'], exclusive: 'Nenhuma', other: true },
-        { id: 'renda', label: 'Renda da família por mês', kind: 'choice', options: rendaOptions(config.salarioMinimo), hint: `Salário mínimo de ${config.ano}: ${brl(config.salarioMinimo)}.` },
+        { id: 'renda', label: 'Renda da família por mês', kind: 'choice', options: rendaOptions(config.salarioMinimo), hint: `Salário mínimo usado: ${brl(config.salarioMinimo)}.` },
         { id: 'beneficio', label: 'Sua família recebe algum benefício social?', kind: 'choice', options: ['Não', 'Sim'] },
         { id: 'beneficio_qual', label: 'Qual benefício?', kind: 'text', showIf: (v) => str(v, 'beneficio') === 'Sim', placeholder: 'Ex.: Bolsa Família, BPC' },
         { id: 'computador', label: 'Tem computador em casa?', kind: 'choice', options: ['Sim', 'Não'] },

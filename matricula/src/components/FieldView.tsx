@@ -262,6 +262,15 @@ export function FieldView(props: FieldProps) {
     onBlur: () => onBlur(field.id),
   };
 
+  if (field.locked)
+    return (
+      <div className="rounded-2xl border-2 border-primary/25 bg-primary/5 px-4 py-3">
+        <p className="text-sm font-semibold text-fg-muted">{field.label}</p>
+        <p className="font-display text-2xl font-bold text-primary">{field.options?.[0] ?? value}</p>
+        {field.hint && <p className="mt-1 text-sm text-fg-muted">{field.hint}</p>}
+      </div>
+    );
+
   switch (field.kind) {
     case 'name':
       return (
