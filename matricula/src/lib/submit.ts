@@ -17,6 +17,8 @@ export type CheckResult = { status: 'ok' } | Blocked;
 
 export interface Payload {
   token: string;
+  /** Ano ou semestre da matrícula ("2027", "2027.1"): a aba da planilha. */
+  periodo: string;
   cpf: string;
   columns: string[];
   row: string[];
@@ -81,7 +83,7 @@ export function warmUp(url: string, fetcher: typeof fetch = fetch): void {
  */
 export async function checkInicio(
   url: string,
-  input: { token: string; cpf: string; nascimento: string },
+  input: { token: string; periodo: string; cpf: string; nascimento: string },
   fetcher: typeof fetch = fetch,
 ): Promise<CheckResult> {
   if (!url) return { status: 'sem_configuracao' };

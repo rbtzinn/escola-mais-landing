@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { CONFIG } from '@/config';
+import { CONFIG, configFor, isAdminPath, modalidadeFromPath } from '@/config';
 import { fetchCep, searchStreet } from './cep';
 import { hideCpf, isValidCpf, maskCpf } from './cpf';
 import { clearDraft, loadDraft, saveDraft } from './draft';
@@ -228,13 +228,13 @@ describe('planilha, rascunho e envio', () => {
     expect(new Set(columns).size).toBe(columns.length);
   });
   it('rascunho salva, volta e some', () => {
-    saveDraft({ values: { aluno_nome: 'Ana' }, step: 3 });
-    expect(loadDraft()).toEqual({ values: { aluno_nome: 'Ana' }, step: 3 });
-    clearDraft();
-    expect(loadDraft()).toBeNull();
+    saveDraft('integrado', { values: { aluno_nome: 'Ana' }, step: 3 });
+    expect(loadDraft('integrado')).toEqual({ values: { aluno_nome: 'Ana' }, step: 3 });
+    clearDraft('integrado');
+    expect(loadDraft('integrado')).toBeNull();
   });
   it('envio: ok, CPF repetido, erro e sem configuração', async () => {
-    const payload = { token: 't', cpf: '529.982.247-25', columns: ['a'], row: ['b'] };
+    const payload = { token: 't', periodo: '2027', cpf: '529.982.247-25', columns: ['a'], row: ['b'] };
     const ok = vi.fn(() =>
       json({ status: 'ok', protocolo: 'MAT-1', enviadoEm: '26/11/2026 10:00', proximos: 'Leve o RG.' }),
     );
@@ -271,7 +271,7 @@ describe('planilha, rascunho e envio', () => {
     expect(none).not.toHaveBeenCalled();
   });
   it('conferência do começo (período) e mensagens', async () => {
-    const input = { token: 't', cpf: '529.982.247-25', nascimento: '15/03/2010' };
+    const input = { token: 't', periodo: '2027', cpf: '529.982.247-25', nascimento: '15/03/2010' };
     const ok = vi.fn(() => json({ status: 'ok' }));
     expect(await checkInicio('https://x', input, ok as unknown as typeof fetch)).toEqual({
       status: 'ok',
@@ -292,16 +292,29 @@ describe('planilha, rascunho e envio', () => {
 });
 
 describe('modalidade, curso e maioridade', () => {
-  it('o curso vem da modalidade escolhida', () => {
-    const curso = step('curso').fields.find((f) => f.id === 'curso')!;
-    expect(optionsOf(curso, { modalidade: 'Integrado' })).toEqual([
-      'Nutrição e Dietética',
-      'Farmácia',
-    ]);
-    expect(optionsOf(curso, { modalidade: 'Subsequente' })).toEqual(['Farmácia', 'Enfermagem']);
-    expect(
-      fieldError(curso, { modalidade: 'Subsequente', curso: 'Nutrição e Dietética' }, TODAY),
-    ).toBe('Escolha uma opção.');
+  it('cada link tem a sua modalidade e só os cursos dela', () => {
+    const cursoDe = (m: 'Integrado' | 'Subsequente') =>
+      buildSteps(configFor(m))
+        .find((s) => s.id === 'curso')!
+        .fields.find((f) => f.id === 'curso')!;
+    expect(optionsOf(cursoDe('Integrado'), {})).toEqual(['Nutrição e Dietética', 'Farmácia']);
+    expect(optionsOf(cursoDe('Subsequente'), {})).toEqual(['Farmácia', 'Enfermagem']);
+    expect(fieldError(cursoDe('Subsequente'), { curso: 'Nutrição e Dietética' }, TODAY)).toBe(
+      'Escolha uma opção.',
+    );
+    expect(configFor('Subsequente').periodo).toBe('2027.1');
+    expect(configFor('Integrado').titulo).toBe('2027 Matrícula Integrado ETE Chico Science');
+  });
+  it('endereços: modalidade e painel', () => {
+    expect(modalidadeFromPath('/subsequente')).toBe('Subsequente');
+    expect(modalidadeFromPath('/subsequente/admin')).toBe('Subsequente');
+    expect(modalidadeFromPath('/integrado')).toBe('Integrado');
+    expect(modalidadeFromPath('/')).toBe('Integrado');
+    expect(isAdminPath('/admin')).toBe(true);
+    expect(isAdminPath('/subsequente/admin/')).toBe(true);
+    expect(isAdminPath('/integrado/admin')).toBe(true);
+    expect(isAdminPath('/subsequente')).toBe(false);
+    expect(isAdminPath('/administracao')).toBe(false);
   });
   it('maior de idade: sem responsável e pais só com o nome', () => {
     const v: Values = {

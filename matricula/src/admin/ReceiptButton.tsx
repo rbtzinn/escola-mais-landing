@@ -27,7 +27,9 @@ export function ReceiptButton({
       await downloadComprovante(
         fromRow(steps, header, rec.row, {
           cabecalho: CONFIG.cabecalho,
-          ano: CONFIG.ano,
+          ano: header.includes('Ano de ingresso')
+            ? rec.row[header.indexOf('Ano de ingresso')] || CONFIG.periodo
+            : CONFIG.periodo,
           protocolo: rec.protocolo,
           enviadoEm: rec.enviadoEm,
           proximos,

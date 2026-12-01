@@ -50,6 +50,8 @@ export interface Field {
   /** Para CPFs: não pode ser igual a estes outros CPFs. */
   differentFrom?: string[];
   autoComplete?: string;
+  /** Resposta já definida pelo formulário (ex.: a modalidade, pelo link): só aparece, sem escolher. */
+  locked?: boolean;
 }
 
 export interface Step {
@@ -226,16 +228,18 @@ export function buildSteps(config: Config): Step[] {
           id: 'modalidade',
           label: 'Modalidade',
           kind: 'choice',
-          options: Object.keys(config.cursos),
-          clears: ['curso'],
-          hint: 'Integrado: junto com o ensino médio. Subsequente: para quem já terminou o ensino médio.',
+          options: [config.modalidade],
+          locked: true,
+          hint:
+            config.modalidade === 'Subsequente'
+              ? 'Para quem já terminou o ensino médio.'
+              : 'O curso técnico junto com o ensino médio.',
         },
         {
           id: 'curso',
           label: 'Curso',
           kind: 'choice',
-          optionsFrom: (v) => config.cursos[str(v, 'modalidade')] ?? [],
-          showIf: (v) => !!str(v, 'modalidade'),
+          options: config.cursos[config.modalidade] ?? [],
         },
       ],
     },
@@ -427,7 +431,7 @@ export function buildSteps(config: Config): Step[] {
         { id: 'percurso', label: 'Quanto tempo você leva de casa até a escola?', kind: 'choice', options: ['Menos de 30 minutos', 'De 30 minutos a 1 hora', 'Mais de 1 hora'] },
         { id: 'transporte', label: 'Como você chega à escola?', kind: 'multi', options: ['A pé', 'Ônibus', 'Metrô', 'Carro', 'Moto', 'Bicicleta'], other: true, hint: 'Marque todos.' },
         { id: 'atividade_fisica', label: 'Que atividade física você faz fora da escola?', kind: 'multi', options: ['Nenhuma', 'Natação', 'Academia', 'Vôlei', 'Futebol', 'Judô'], exclusive: 'Nenhuma', other: true },
-        { id: 'renda', label: 'Renda da família por mês', kind: 'choice', options: rendaOptions(config.salarioMinimo), hint: `Salário mínimo de ${config.ano}: ${brl(config.salarioMinimo)}.` },
+        { id: 'renda', label: 'Renda da família por mês', kind: 'choice', options: rendaOptions(config.salarioMinimo), hint: `Salário mínimo usado: ${brl(config.salarioMinimo)}.` },
         { id: 'beneficio', label: 'Sua família recebe algum benefício social?', kind: 'choice', options: ['Não', 'Sim'] },
         { id: 'beneficio_qual', label: 'Qual benefício?', kind: 'text', showIf: (v) => str(v, 'beneficio') === 'Sim', placeholder: 'Ex.: Bolsa Família, BPC' },
         { id: 'computador', label: 'Tem computador em casa?', kind: 'choice', options: ['Sim', 'Não'] },

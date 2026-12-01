@@ -64,7 +64,9 @@ export function fieldError(f: Field, v: Values, today = new Date()): string | nu
       return onlyDigits(value).length === 8 ? null : 'O CEP tem 8 números.';
     case 'choice':
     case 'select':
-      if (f.optionsFrom && !optionsOf(f, v).includes(value)) return 'Escolha uma opção.';
+      // Resposta fora das opções (ex.: rascunho antigo com um curso da outra modalidade).
+      if ((f.optionsFrom || f.options) && !(f.other && value === OUTRO) && !optionsOf(f, v).includes(value))
+        return 'Escolha uma opção.';
       if (f.other && value === OUTRO && !text(v, `${f.id}_outro`)) return 'Escreva qual em "Outro".';
       return null;
     default:

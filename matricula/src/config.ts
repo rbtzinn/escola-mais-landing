@@ -1,29 +1,83 @@
 /**
- * Configuração da escola. A cada ano, a secretaria troca o ano, os cursos e o salário mínimo
- * aqui, sem mexer no resto do código.
+ * Configuração da escola. A cada ano (ou semestre, no Subsequente), a secretaria troca o
+ * período, os cursos e o salário mínimo aqui, sem mexer no resto do código.
+ *
+ * São dois formulários no mesmo site, cada um gravando na sua planilha:
+ * - `/integrado` (e o endereço antigo, `/`) e `/integrado/admin`;
+ * - `/subsequente` e `/subsequente/admin`.
  */
-export const CONFIG = {
-  escola: 'ETE Chico Science',
-  /** Logo da escola (arquivo em public/). */
-  logo: '/logo-ete.webp',
-  ano: 2026,
-  /** Cabeçalho do comprovante de matrícula (o mesmo do diploma). */
-  cabecalho: [
-    'ESCOLA TÉCNICA ESTADUAL CHICO SCIENCE',
-    'Avenida Brasil, s/n, Loteamento Rio Doce I/II Etapa, Lote C-2 – Rio Doce – Olinda/PE – CEP 53.150-470',
-    'CNPJ 10.572.071/0616-85 · INEP 26.190.737 · Cadastro Escolar E-108102',
-  ],
-  /** Cursos por modalidade. O aluno escolhe a modalidade e depois o curso. */
-  cursos: {
-    Integrado: ['Nutrição e Dietética', 'Farmácia'],
-    Subsequente: ['Farmácia', 'Enfermagem'],
-  } as Record<string, string[]>,
-  /** Salário mínimo do ano, usado nas faixas de renda. */
-  salarioMinimo: 1518,
-  /** URL do app da web do Apps Script (variável de ambiente na Vercel). */
-  appsScriptUrl: (import.meta.env.VITE_APPS_SCRIPT_URL as string | undefined) ?? '',
-  /** Código simples contra envios de fora do formulário (não é senha; fica visível no site). */
-  token: (import.meta.env.VITE_FORM_TOKEN as string | undefined) ?? '',
+
+export type Modalidade = 'Integrado' | 'Subsequente';
+
+/** Cursos por modalidade. Os dois ficam aqui porque o diploma e os anos antigos usam os dois. */
+const CURSOS: Record<string, string[]> = {
+  Integrado: ['Nutrição e Dietética', 'Farmácia'],
+  Subsequente: ['Farmácia', 'Enfermagem'],
 };
 
-export type Config = typeof CONFIG;
+const env = import.meta.env as Record<string, string | undefined>;
+
+/** O que muda de um formulário para o outro. */
+export const FORMULARIOS = {
+  Integrado: {
+    slug: 'integrado',
+    /** Ano (Integrado) ou semestre (Subsequente) da matrícula: vira o nome da aba na planilha. */
+    periodo: '2027',
+    titulo: '2027 Matrícula Integrado ETE Chico Science',
+    appsScriptUrl: env.VITE_APPS_SCRIPT_URL_INTEGRADO || env.VITE_APPS_SCRIPT_URL || '',
+    token: env.VITE_FORM_TOKEN_INTEGRADO || env.VITE_FORM_TOKEN || '',
+  },
+  Subsequente: {
+    slug: 'subsequente',
+    periodo: '2027.1',
+    titulo: '2027.1 Matrícula Subsequente ETE Chico Science',
+    appsScriptUrl: env.VITE_APPS_SCRIPT_URL_SUBSEQUENTE || '',
+    token: env.VITE_FORM_TOKEN_SUBSEQUENTE || env.VITE_FORM_TOKEN || '',
+  },
+} satisfies Record<Modalidade, { slug: string; periodo: string; titulo: string; appsScriptUrl: string; token: string }>;
+
+/** Modalidade pelo endereço: /subsequente... é o Subsequente; o resto (inclusive /) é o Integrado. */
+export function modalidadeFromPath(path: string): Modalidade {
+  return /^\/subsequente(\/|$)/i.test(path) ? 'Subsequente' : 'Integrado';
+}
+
+/** Endereço do painel: /admin, /integrado/admin ou /subsequente/admin. */
+export function isAdminPath(path: string): boolean {
+  return /^(\/(integrado|subsequente))?\/admin(\/|$)/i.test(path.replace(/\/+$/, '') || '/');
+}
+
+export function configFor(modalidade: Modalidade) {
+  const f = FORMULARIOS[modalidade];
+  return {
+    escola: 'ETE Chico Science',
+    /** Logo da escola (arquivo em public/). */
+    logo: '/logo-ete.webp',
+    modalidade,
+    /** Parte do endereço deste formulário ("integrado" ou "subsequente"). */
+    slug: f.slug,
+    periodo: f.periodo,
+    titulo: f.titulo,
+    /** Ano da matrícula (o começo do período: "2027.1" → 2027). */
+    ano: Number(f.periodo.slice(0, 4)),
+    /** Cabeçalho do comprovante de matrícula (o mesmo do diploma). */
+    cabecalho: [
+      'ESCOLA TÉCNICA ESTADUAL CHICO SCIENCE',
+      'Avenida Brasil, s/n, Loteamento Rio Doce I/II Etapa, Lote C-2 – Rio Doce – Olinda/PE – CEP 53.150-470',
+      'CNPJ 10.572.071/0616-85 · INEP 26.190.737 · Cadastro Escolar E-108102',
+    ],
+    /** Cursos das duas modalidades (o formulário só mostra os da sua). */
+    cursos: CURSOS,
+    /** Salário mínimo usado nas faixas de renda. */
+    salarioMinimo: 1518,
+    /** URL do app da web do Apps Script desta modalidade (variável de ambiente na Vercel). */
+    appsScriptUrl: f.appsScriptUrl,
+    /** Código simples contra envios de fora do formulário (não é senha; fica visível no site). */
+    token: f.token,
+  };
+}
+
+const path = typeof window === 'undefined' ? '/' : window.location.pathname;
+
+export const CONFIG = configFor(modalidadeFromPath(path));
+
+export type Config = ReturnType<typeof configFor>;

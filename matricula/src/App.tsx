@@ -29,6 +29,10 @@ type Phase = 'form' | 'review' | 'done';
 type Sending = 'idle' | 'sending' | Exclude<SubmitResult, { status: 'ok' }>;
 
 const STEPS = buildSteps(CONFIG);
+/** O link já define a modalidade (Integrado ou Subsequente): ela vem marcada. */
+const FIXAS: Values = { modalidade: CONFIG.modalidade };
+/** Colunas da planilha que o aluno não responde. */
+const FIXED_COLUMNS = { 'Ano de ingresso': CONFIG.periodo };
 const IDENT_FIELDS = ['aluno_cpf', 'aluno_nascimento'];
 
 /** Chave do que já foi conferido no começo: muda se o aluno trocar CPF ou nascimento. */
@@ -57,7 +61,7 @@ function display(f: Field, v: Values): string {
 
 /** Baixa as respostas em CSV (quando a planilha ainda não foi ligada). */
 function downloadCsv(values: Values) {
-  const { columns, row } = toRow(STEPS, values, { 'Ano de ingresso': String(CONFIG.ano) });
+  const { columns, row } = toRow(STEPS, values, FIXED_COLUMNS);
   const esc = (s: string) => `"${s.replace(/"/g, '""')}"`;
   const csv = `\uFEFF${columns.map(esc).join(';')}\n${row.map(esc).join(';')}\n`;
   const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
@@ -84,8 +88,8 @@ function ThemeToggle() {
 }
 
 export default function App() {
-  const draft = useMemo(() => loadDraft(), []);
-  const [values, setValues] = useState<Values>(draft?.values ?? {});
+  const draft = useMemo(() => loadDraft(CONFIG.slug), []);
+  const [values, setValues] = useState<Values>({ ...draft?.values, ...FIXAS });
   const [step, setStep] = useState(Math.min(draft?.step ?? 0, STEPS.length - 1));
   const [phase, setPhase] = useState<Phase>('form');
   const [touched, setTouched] = useState<Set<string>>(new Set());
@@ -118,11 +122,12 @@ export default function App() {
 
   // Acorda o script da planilha enquanto o aluno lê a primeira tela.
   useEffect(() => {
+    document.title = CONFIG.titulo;
     warmUp(CONFIG.appsScriptUrl);
   }, []);
 
   useEffect(() => {
-    if (phase !== 'done') saveDraft({ values, step });
+    if (phase !== 'done') saveDraft(CONFIG.slug, { values, step });
   }, [values, step, phase]);
 
   // Recusa na conferência do começo (ex.: fora do período): rola até o aviso (no celular ele fica abaixo da dobra).
@@ -165,6 +170,7 @@ export default function App() {
     setCheckMsg('');
     const r = await checkInicio(CONFIG.appsScriptUrl, {
       token: CONFIG.token,
+      periodo: CONFIG.periodo,
       cpf: String(values.aluno_cpf ?? ''),
       nascimento: String(values.aluno_nascimento ?? ''),
     });
@@ -203,9 +209,10 @@ export default function App() {
       return;
     }
     setSending('sending');
-    const { columns, row } = toRow(STEPS, values, { 'Ano de ingresso': String(CONFIG.ano) });
+    const { columns, row } = toRow(STEPS, values, FIXED_COLUMNS);
     const r = await submitMatricula(CONFIG.appsScriptUrl, {
       token: CONFIG.token,
+      periodo: CONFIG.periodo,
       cpf: String(values.aluno_cpf ?? ''),
       columns,
       row,
@@ -213,7 +220,7 @@ export default function App() {
     if (r.status === 'ok') {
       setProtocolo(r.protocolo);
       setRecibo({ enviadoEm: r.enviadoEm || nowStamp(), proximos: r.proximos });
-      clearDraft();
+      clearDraft(CONFIG.slug);
       setPhase('done');
       setSending('idle');
     } else setSending(r);
@@ -227,7 +234,7 @@ export default function App() {
       await downloadComprovante(
         fromValues(STEPS, values, {
           cabecalho: CONFIG.cabecalho,
-          ano: CONFIG.ano,
+          ano: CONFIG.periodo,
           protocolo,
           enviadoEm: recibo.enviadoEm,
           proximos: recibo.proximos,
@@ -241,8 +248,8 @@ export default function App() {
   };
 
   const reset = () => {
-    clearDraft();
-    setValues({});
+    clearDraft(CONFIG.slug);
+    setValues(FIXAS);
     setConfirmReset(false);
     setSending('idle');
     goTo(0);
@@ -271,7 +278,10 @@ export default function App() {
           <div className="min-w-0">
             <p className="font-display text-xl font-bold text-cream/85">{CONFIG.escola}</p>
             <h1 className="font-pixel text-5xl leading-[0.85] uppercase sm:text-7xl">
-              Matrícula {CONFIG.ano}
+              Matrícula {CONFIG.periodo}
+              <span className="mt-2 block font-display text-2xl font-bold tracking-tight normal-case text-pink sm:text-3xl">
+                {CONFIG.modalidade}
+              </span>
             </h1>
           </div>
         </div>

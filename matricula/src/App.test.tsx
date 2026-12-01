@@ -21,17 +21,15 @@ const continuar = (user: ReturnType<typeof userEvent.setup>) =>
   user.click(screen.getByRole('button', { name: /^Continuar|^Revisar|^Voltar para a revisão/ }));
 
 describe('formulário de matrícula', () => {
-  it('trocar a modalidade mostra só os cursos dela e apaga o curso anterior', async () => {
+  it('o link do Integrado já vem com a modalidade e só mostra os cursos dela', async () => {
     const user = userEvent.setup();
-    saveDraft({ values: { consentimento: 'sim' }, step: at('curso') });
+    saveDraft('integrado', { values: { consentimento: 'sim', modalidade: 'Subsequente' }, step: at('curso') });
     render(<App />);
-    expect(screen.queryByText('Enfermagem')).not.toBeInTheDocument();
-    await user.click(screen.getByLabelText('Integrado'));
-    await user.click(screen.getByLabelText('Farmácia'));
+    expect(screen.getAllByText('Integrado').length).toBeGreaterThan(0);
+    expect(screen.queryByLabelText('Subsequente')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Enfermagem')).not.toBeInTheDocument();
-    await user.click(screen.getByLabelText('Subsequente'));
-    expect(screen.getByLabelText('Enfermagem')).toBeInTheDocument();
-    expect(screen.getByLabelText('Farmácia')).not.toBeChecked();
+    await user.click(screen.getByLabelText('Farmácia'));
+    expect(screen.getByLabelText('Farmácia')).toBeChecked();
   });
 
   it('não avança sem o consentimento e mostra o erro', async () => {
@@ -47,7 +45,7 @@ describe('formulário de matrícula', () => {
 
   it('CPF inválido não passa; com máscara e válido, passa', async () => {
     const user = userEvent.setup();
-    saveDraft({ values: fullValues(), step: at('identificacao') });
+    saveDraft('integrado', { values: fullValues(), step: at('identificacao') });
     render(<App />);
     const cpf = screen.getByLabelText('Seu CPF');
     await user.clear(cpf);
@@ -64,7 +62,7 @@ describe('formulário de matrícula', () => {
 
   it('fora do período não passa da identificação; mudar o CPF apaga o aviso', async () => {
     const user = userEvent.setup();
-    saveDraft({ values: fullValues(), step: at('identificacao') });
+    saveDraft('integrado', { values: fullValues(), step: at('identificacao') });
     const check = vi
       .spyOn(submitModule, 'checkInicio')
       .mockResolvedValue({ status: 'fora_do_periodo', inicio: '01/02/2027', fim: '10/02/2027' });
@@ -77,15 +75,15 @@ describe('formulário de matrícula', () => {
     expect(screen.queryByText(/As matrículas estão fechadas/)).not.toBeInTheDocument();
   });
 
-  it('matrícula aberta: todos os cursos aparecem e não confere de novo', async () => {
+  it('matrícula aberta: os cursos aparecem e não confere de novo', async () => {
     const user = userEvent.setup();
-    saveDraft({ values: { ...fullValues(), modalidade: '', curso: '' }, step: at('identificacao') });
+    saveDraft('integrado', { values: { ...fullValues(), modalidade: '', curso: '' }, step: at('identificacao') });
     const check = vi.spyOn(submitModule, 'checkInicio').mockResolvedValue({ status: 'ok' });
     render(<App />);
     await continuar(user);
     expect(await screen.findByRole('heading', { name: 'Seu curso' })).toBeInTheDocument();
-    expect(screen.getByLabelText('Integrado')).toBeInTheDocument();
-    expect(screen.getByLabelText('Subsequente')).toBeInTheDocument();
+    expect(screen.getByLabelText('Nutrição e Dietética')).toBeInTheDocument();
+    expect(screen.getByLabelText('Farmácia')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Voltar/ }));
     await continuar(user);
     expect(await screen.findByRole('heading', { name: 'Seu curso' })).toBeInTheDocument();
@@ -96,7 +94,7 @@ describe('formulário de matrícula', () => {
     const user = userEvent.setup();
     const v = fullValues();
     for (const k of ['end_cep', 'end_rua', 'end_bairro', 'end_uf', 'end_cidade']) delete v[k];
-    saveDraft({ values: v, step: at('contato') });
+    saveDraft('integrado', { values: v, step: at('contato') });
     vi.mocked(fetch).mockImplementation(() =>
       json({ cep: '50050-050', logradouro: 'Rua do Hospício', bairro: 'Boa Vista', localidade: 'Recife', uf: 'PE' }),
     );
@@ -109,7 +107,7 @@ describe('formulário de matrícula', () => {
 
   it('mãe falecida pede só o nome', async () => {
     const user = userEvent.setup();
-    saveDraft({ values: { ...fullValues(), mae_situacao: '' }, step: at('mae') });
+    saveDraft('integrado', { values: { ...fullValues(), mae_situacao: '' }, step: at('mae') });
     render(<App />);
     await user.click(screen.getByLabelText('Viva'));
     expect(screen.getByLabelText('Nome completo da mãe')).toBeInTheDocument();
@@ -121,7 +119,7 @@ describe('formulário de matrícula', () => {
 
   it('cidades vêm do estado escolhido (PE já vem no site)', async () => {
     const user = userEvent.setup();
-    saveDraft({ values: { ...fullValues(), nasc_uf: '', nasc_cidade: '' }, step: at('nascimento') });
+    saveDraft('integrado', { values: { ...fullValues(), nasc_uf: '', nasc_cidade: '' }, step: at('nascimento') });
     render(<App />);
     expect(screen.queryByRole('combobox', { name: 'Cidade' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('combobox', { name: 'Estado' }));
@@ -135,7 +133,7 @@ describe('formulário de matrícula', () => {
 
   it('revisão mostra os dados; recusa avisa e mantém o rascunho; sucesso mostra o protocolo', async () => {
     const user = userEvent.setup();
-    saveDraft({ values: fullValues(), step: STEPS.length - 1 });
+    saveDraft('integrado', { values: fullValues(), step: STEPS.length - 1 });
     const send = vi.spyOn(submitModule, 'submitMatricula');
     send.mockResolvedValueOnce({ status: 'muitas_tentativas' });
     render(<App />);
@@ -145,7 +143,7 @@ describe('formulário de matrícula', () => {
     expect(within(docs).getByText('529.982.247-25')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Enviar matrícula/ }));
     expect(await screen.findByText(/Muitas tentativas agora/)).toBeInTheDocument();
-    expect(localStorage.getItem('matricula:rascunho')).toContain('529.982.247-25');
+    expect(localStorage.getItem('matricula:rascunho:integrado')).toContain('529.982.247-25');
 
     send.mockResolvedValueOnce({
       status: 'ok',
@@ -159,14 +157,14 @@ describe('formulário de matrícula', () => {
     expect(screen.getByRole('button', { name: 'Baixar comprovante (PDF)' })).toBeInTheDocument();
     expect(screen.getByText(/\*\*\*\.982\.247-\*\*/)).toBeInTheDocument();
     await act(async () => {});
-    expect(localStorage.getItem('matricula:rascunho')).toBeNull();
+    expect(localStorage.getItem('matricula:rascunho:integrado')).toBeNull();
     const payload = send.mock.calls[1][1];
     expect(payload.columns.length).toBe(payload.row.length);
   });
 
   it('"Editar" na revisão volta para a etapa e depois para a revisão', async () => {
     const user = userEvent.setup();
-    saveDraft({ values: fullValues(), step: STEPS.length - 1 });
+    saveDraft('integrado', { values: fullValues(), step: STEPS.length - 1 });
     render(<App />);
     await continuar(user);
     await user.click(screen.getByRole('button', { name: 'Editar Sobre você' }));

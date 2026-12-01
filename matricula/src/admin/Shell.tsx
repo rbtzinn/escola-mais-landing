@@ -29,7 +29,7 @@ function Brand({ compact = false }: { compact?: boolean }) {
         </span>
       </p>
       <p className={clsx('text-sm text-cream/80', compact && 'truncate')}>
-        {CONFIG.escola} · Matrícula {CONFIG.ano}
+        {CONFIG.escola} · {CONFIG.modalidade}
       </p>
     </div>
   );
