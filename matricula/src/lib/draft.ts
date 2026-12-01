@@ -41,6 +41,38 @@ export function clearDraft(slug: string) {
   }
 }
 
+/** Último formulário publicado que a planilha mandou (abre na hora na próxima visita). */
+export function loadForm(slug: string): { versao: number; dados: string } | null {
+  try {
+    const f = JSON.parse(localStorage.getItem(`matricula:form:${slug}`) ?? 'null') as {
+      versao: number;
+      dados: string;
+    } | null;
+    return f && typeof f.dados === 'string' ? f : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveForm(slug: string, f: { versao: number; dados: string }) {
+  try {
+    localStorage.setItem(`matricula:form:${slug}`, JSON.stringify(f));
+  } catch {
+    // Sem armazenamento: busca de novo na próxima visita.
+  }
+}
+
+/** Rascunho do editor do painel, para "Ver como o aluno vê" (mesmo aparelho, outra aba). */
+export const previewKey = (slug: string) => `admin:form-previa:${slug}`;
+
+export function loadPreview(slug: string): string {
+  try {
+    return localStorage.getItem(previewKey(slug)) ?? '';
+  } catch {
+    return '';
+  }
+}
+
 /** Último ano ou semestre que a planilha informou, para o título já abrir certo na próxima vez. */
 export function loadPeriod(slug: string): string {
   try {

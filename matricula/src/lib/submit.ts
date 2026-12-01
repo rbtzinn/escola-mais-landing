@@ -75,16 +75,36 @@ function blocked(data: Reply | null): Blocked {
   }
 }
 
+/** O que a planilha diz ao abrir: o ano ou semestre e o formulário editado no painel. */
+export interface PingInfo {
+  /** '' se a planilha não disse (ou não respondeu). */
+  periodo: string;
+  /** null: a planilha não respondeu; versão 0: vale o formulário de fábrica. */
+  formulario: { versao: number; dados: string } | null;
+}
+
 /**
  * Acorda o script da planilha: o Apps Script "dorme" quando ninguém o usa e o primeiro pedido
  * paga a espera. Chamado ao abrir a página, para o pedido de verdade já encontrar o script pronto.
- * Não envia dado nenhum e ignora falhas. Devolve o ano ou semestre da matrícula escolhido no
- * painel ('' se a planilha não disse).
+ * Não envia dado nenhum e ignora falhas. Devolve o ano ou semestre da matrícula e o formulário
+ * escolhidos no painel.
  */
-export async function warmUp(url: string, fetcher: typeof fetch = fetch): Promise<string> {
-  if (!url) return '';
-  const data = await post(url, { action: 'ping' }, fetcher);
-  return typeof data?.periodo === 'string' ? data.periodo : '';
+export async function warmUp(url: string, fetcher: typeof fetch = fetch): Promise<PingInfo> {
+  if (!url) return { periodo: '', formulario: null };
+  const data = await post<Reply & { formulario?: { versao?: number; dados?: string } }>(
+    url,
+    { action: 'ping' },
+    fetcher,
+  );
+  if (!data) return { periodo: '', formulario: null };
+  const f = data.formulario;
+  return {
+    periodo: typeof data.periodo === 'string' ? data.periodo : '',
+    formulario:
+      f && typeof f.dados === 'string'
+        ? { versao: Number(f.versao) || 0, dados: f.dados }
+        : { versao: 0, dados: '' },
+  };
 }
 
 /**
