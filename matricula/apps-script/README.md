@@ -4,11 +4,11 @@ São **duas planilhas**, cada uma com o seu script: uma para o Integrado ("2027 
 
 Passo a passo (uns 10 minutos), feito na conta Google que vai ser **dona** das planilhas e do script (pode ser a de quem cuida do sistema). Quem só usa recebe a planilha compartilhada e o acesso ao painel: nunca precisa abrir o Apps Script nem refazer implantações. Os dados são de menores de idade e incluem saúde e cor/raça: compartilhe só com a direção e a secretaria.
 
-1. **Criar a planilha:** no Google Drive da escola, crie uma planilha em branco com o nome do formulário (ex.: "2027.1 Matrícula Subsequente ETE Chico Science") e copie o link dela. A do Integrado já existe: só troque o nome para "2027 Matrícula Integrado ETE Chico Science".
-2. **Abrir o editor:** abra https://script.new com a conta da escola (no celular, pelo Chrome). Também dá para abrir pela planilha, em **Extensões > Apps Script**; nesse caso o `SHEET_ID` do passo 4 não é preciso.
+1. **Planilha:** não precisa criar. Com o script feito direto no script.new, o `setup` cria a planilha no seu Google Planilhas, com o nome pelo `PERIODO` (`2027.1` → "2027.1 Matrícula Subsequente ETE Chico Science"), e se liga a ela sozinho. A do Integrado já existe: só troque o nome para "2027 Matrícula Integrado ETE Chico Science".
+2. **Abrir o editor:** abra https://script.new (no celular, pelo Chrome com "Site para computador"). Também dá para abrir por uma planilha que já existe, em **Extensões > Apps Script**.
 3. **Colar o script:** apague o que estiver no editor, cole todo o conteúdo de [`Code.js`](./Code.js) e salve.
 4. **Propriedades do script:** em **Configurações do projeto** (engrenagem) > **Propriedades do script**, adicione:
-   - `SHEET_ID` = o link da planilha (pode ser o link inteiro);
+   - `SHEET_ID`: não precisa; o `setup` preenche quando cria a planilha. Só crie à mão para ligar o script a uma planilha que já existe (pode ser o link inteiro);
    - `FORM_TOKEN` = um código qualquer contra spam, por exemplo `ete-2026-x7k2`, igual ao `VITE_FORM_TOKEN` da Vercel;
    - `ADMIN_SENHA` = a senha de emergência do painel (login `admin`). Use uma senha forte e guarde bem;
    - `PERIODO` (opcional, só na primeira vez) = `2027` na do Integrado e `2027.1` na do Subsequente: o `setup` copia para a aba **Config** e já cria a aba do período. Depois, o ano se troca pelo painel (aba **Período**).

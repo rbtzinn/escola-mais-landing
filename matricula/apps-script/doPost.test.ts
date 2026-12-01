@@ -539,6 +539,23 @@ describe('Apps Script de ponta a ponta (planilha falsa)', () => {
     expect(s.notes.get(`1,${col('Farda')}`)).toContain('[coluna=Farda]');
   });
 
+  it('script criado direto (sem planilha): o setup cria a planilha, com o nome pelo PERIODO, e se liga a ela', () => {
+    const env = loadScript({ standalone: true, props: { PERIODO: '2027.1' } });
+    env.setup();
+    expect((env.ss as unknown as { name: string }).name).toBe('2027.1 Matrícula Subsequente ETE Chico Science');
+    expect(env.props.get('SHEET_ID')).toBe('id-da-planilha-nova');
+    const nomes = env.ss.sheets.map((sh) => sh.name);
+    expect(nomes).toEqual(expect.arrayContaining(['2027.1', 'Config', 'Aprovados', 'Formulário']));
+    expect(nomes).not.toContain('Página1');
+    // Rodar de novo não cria outra; o envio grava na planilha criada.
+    env.setup();
+    expect(env.props.get('SHEET_ID')).toBe('id-da-planilha-nova');
+    expect(env.doPost(envelope({ periodo: '2027.1' }))).toMatchObject({ status: 'ok', protocolo: 'MAT-2027.1-0001' });
+    const integ = loadScript({ standalone: true, props: { PERIODO: '2027' } });
+    integ.setup();
+    expect((integ.ss as unknown as { name: string }).name).toBe('2027 Matrícula Integrado ETE Chico Science');
+  });
+
   it('envio com período fora de hora não cria aba à toa', () => {
     const env = loadScript({ matriculas: existing(1) });
     env.doPost(envelope({ periodo: '2099' }));
