@@ -666,9 +666,7 @@ function doPost(e) {
     data._distancia = distanceForData_(made, data);
     var prep = prepareSave_(made, data);
     if (prep.result) return json(prep.result);
-    var saved = withLock_(function () {
-      return writeRow_(prep, data);
-    });
+    var saved = writeRow_(prep, data);
     afterSave_(made, prep, data, saved);
     // Para o comprovante: data e hora do envio e os próximos passos que a escola escreveu.
     return json({
@@ -746,18 +744,35 @@ function prepareSave_(made, data) {
   return { periodo: periodo, exception: g.exception, lista: lista, made: made };
 }
 
-/** Na fila (só uma gravação por vez): a linha nova e o número do protocolo. */
+/**
+ * Grava a matrícula. Só a reserva da linha entra na fila (um contador nas propriedades do script,
+ * sem tocar na planilha); a gravação em si acontece fora dela, cada aluno na sua linha, ao mesmo
+ * tempo que os outros.
+ */
 function writeRow_(prep, data) {
   var sheet = periodSheet_(prep.made, prep.periodo, true);
   var header = ensureHeader_(sheet, data.columns, data.ids);
-  var dataRows = Math.max(sheet.getLastRow() - 1, 0);
-  var protocolo = makeProtocol(prep.periodo, dataRows + 1);
+  var line = withLock_(function () {
+    return reserveLine_(sheet);
+  });
+  var protocolo = makeProtocol(prep.periodo, line - 1);
   var enviadoEm = stamp_();
   var row = buildRow(header, data, protocolo, enviadoEm, prep.lista, data._distancia);
-  sheet.getRange(dataRows + 2, 1, 1, row.length).setNumberFormat('@').setValues([row]);
-  // Grava já: o próximo da fila precisa ver esta linha para não usar o mesmo número.
-  SpreadsheetApp.flush();
-  return { sheet: sheet, header: header, line: dataRows + 2, protocolo: protocolo, enviadoEm: enviadoEm };
+  sheet.getRange(line, 1, 1, row.length).setNumberFormat('@').setValues([row]);
+  return { sheet: sheet, header: header, line: line, protocolo: protocolo, enviadoEm: enviadoEm };
+}
+
+/**
+ * Próxima linha livre da aba (2 = primeira matrícula). Vale o maior entre o contador (linhas já
+ * reservadas, mesmo que ainda não gravadas) e a última linha da planilha (alguém pode ter
+ * acrescentado linhas à mão). Chamar dentro da fila.
+ */
+function reserveLine_(sheet) {
+  var key = 'LINHA:' + sheet.getName();
+  var props = props_();
+  var last = Math.max(Number(props.getProperty(key)) || 0, sheet.getLastRow(), 1);
+  props.setProperty(key, String(last + 1));
+  return last + 1;
 }
 
 /** Depois da fila: cancela envios anteriores do mesmo CPF e marca a exceção como usada. */

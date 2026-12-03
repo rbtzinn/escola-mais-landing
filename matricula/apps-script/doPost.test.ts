@@ -563,6 +563,18 @@ describe('Apps Script de ponta a ponta (planilha falsa)', () => {
     expect((integ.ss as unknown as { name: string }).name).toBe('2027 Matrícula Integrado ETE Chico Science');
   });
 
+  it('linha reservada: envios seguidos não se sobrepõem, mesmo com linha acrescentada à mão', () => {
+    const env = loadScript({ matriculas: existing(2) });
+    env.setup();
+    expect(env.doPost(envelope({ periodo: '2026' }))).toMatchObject({ protocolo: 'MAT-2026-0003' });
+    // Alguém colou uma linha à mão no fim da aba.
+    env.sheet('2026').put(5, 2, 'MAT-2026-MANUAL');
+    expect(env.doPost(envelope({ periodo: '2026', cpf: '111.444.777-35' }))).toMatchObject({ protocolo: 'MAT-2026-0005' });
+    expect(env.sheet('2026').grid[4][1]).toBe('MAT-2026-MANUAL');
+    expect(env.sheet('2026').grid[5][1]).toBe('MAT-2026-0005');
+    expect(env.props.get('LINHA:2026')).toBe('6');
+  });
+
   it('envio com período fora de hora não cria aba à toa', () => {
     const env = loadScript({ matriculas: existing(1) });
     env.doPost(envelope({ periodo: '2099' }));
