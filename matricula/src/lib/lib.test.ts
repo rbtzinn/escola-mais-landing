@@ -281,6 +281,17 @@ describe('planilha, rascunho e envio', () => {
     expect(down).toHaveBeenCalledTimes(3); // a primeira e mais duas tentativas
     expect(await submitMatricula('', payload)).toEqual({ status: 'sem_configuracao' });
   });
+  it('conferência do começo também tenta de novo se a planilha estiver congestionada', async () => {
+    const input = { token: 't', periodo: '2027', cpf: '529.982.247-25', nascimento: '15/03/2010' };
+    const busy = vi
+      .fn()
+      .mockImplementationOnce(() => Promise.reject(new Error('rede')))
+      .mockImplementationOnce(() => json({ status: 'ok' }));
+    expect(await checkInicio('https://x', input, busy as unknown as typeof fetch, [0])).toEqual({
+      status: 'ok',
+    });
+    expect(busy).toHaveBeenCalledTimes(2);
+  });
   it('planilha congestionada: tenta de novo sozinho e grava', async () => {
     const payload = {
       token: 't',

@@ -131,6 +131,8 @@ export default function App() {
   const [pdf, setPdf] = useState<'' | 'gerando' | 'erro'>('');
   const [confirmReset, setConfirmReset] = useState(false);
   const [checking, setChecking] = useState(false);
+  /** A planilha está congestionada e o site está tentando de novo sozinho. */
+  const [retrying, setRetrying] = useState(false);
   const [checkMsg, setCheckMsg] = useState('');
   /** Período de inscrição, lido ao abrir: fora dele, o formulário já abre bloqueado. */
   const [janela, setJanela] = useState<Janela | null>(null);
@@ -222,13 +224,20 @@ export default function App() {
     if (PREVIA || values[CONFERIDO_CHAVE] === key) return true;
     setChecking(true);
     setCheckMsg('');
-    const r = await checkInicio(CONFIG.appsScriptUrl, {
-      token: CONFIG.token,
-      periodo,
-      cpf: String(values.aluno_cpf ?? ''),
-      nascimento: String(values.aluno_nascimento ?? ''),
-    });
+    const r = await checkInicio(
+      CONFIG.appsScriptUrl,
+      {
+        token: CONFIG.token,
+        periodo,
+        cpf: String(values.aluno_cpf ?? ''),
+        nascimento: String(values.aluno_nascimento ?? ''),
+      },
+      undefined,
+      undefined,
+      () => setRetrying(true),
+    );
     setChecking(false);
+    setRetrying(false);
     if (r.status === 'sem_configuracao') return true; // demonstração, sem planilha
     if (r.status !== 'ok') {
       setCheckMsg(blockedMessage(r));
@@ -268,14 +277,21 @@ export default function App() {
     }
     setSending('sending');
     const { columns, row, fieldIds } = toRow(STEPS, values, fixedColumns(periodo));
-    const r = await submitMatricula(CONFIG.appsScriptUrl, {
-      ids: fieldIds,
-      token: CONFIG.token,
-      periodo,
-      cpf: String(values.aluno_cpf ?? ''),
-      columns,
-      row,
-    });
+    const r = await submitMatricula(
+      CONFIG.appsScriptUrl,
+      {
+        ids: fieldIds,
+        token: CONFIG.token,
+        periodo,
+        cpf: String(values.aluno_cpf ?? ''),
+        columns,
+        row,
+      },
+      undefined,
+      undefined,
+      () => setRetrying(true),
+    );
+    setRetrying(false);
     if (r.status === 'ok') {
       setProtocolo(r.protocolo);
       setRecibo({ enviadoEm: r.enviadoEm || nowStamp(), proximos: r.proximos, periodo: r.periodo });
@@ -554,7 +570,9 @@ export default function App() {
                   className="inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-primary px-6 font-semibold text-on-primary hover:brightness-110 disabled:opacity-60 sm:flex-none"
                 >
                   {checking
-                    ? 'Conferindo…'
+                    ? retrying
+                      ? 'Muita gente agora, tentando de novo…'
+                      : 'Conferindo…'
                     : returnToReview
                       ? 'Voltar para a revisão'
                       : visible[pos] === last
@@ -670,7 +688,9 @@ export default function App() {
                 >
                   <Icon name={sending === 'sending' ? 'refresh' : 'send'} size={20} />
                   {sending === 'sending'
-                    ? 'Enviando…'
+                    ? retrying
+                      ? 'Muita gente enviando agora, tentando de novo…'
+                      : 'Enviando…'
                     : sending !== 'idle' && sending.status === 'erro'
                       ? 'Tentar de novo'
                       : 'Enviar matrícula'}
