@@ -39,6 +39,15 @@
   /* Traço de tinta das réguas e contornos da landing (creme no escuro). */
   --line: #141a3c;
   --shadow: 0 1px 0 rgb(20 26 60 / 0.06), 0 16px 32px -20px rgb(20 26 60 / 0.4);
+  /* Cores das categorias dos gráficos do painel (pizza, colunas agrupadas). */
+  --chart-1: #0032a8;
+  --chart-2: #d8286a;
+  --chart-3: #0a8a4c;
+  --chart-4: #c99400;
+  --chart-5: #6b3fb8;
+  --chart-6: #0f7f92;
+  --chart-7: #d0561a;
+  --chart-8: #6b6f8f;
   --paper-pink: url('/plates/chao-rosa.png');
   --paper-blue: url('/plates/chao-azul.png');
   --paper-cream: url('/plates/chao-creme.png');
@@ -60,6 +69,14 @@
   --marker: rgb(252 59 127 / 0.4);
   --ring: #ff8fb6;
   --line: #fef1cf;
+  --chart-1: #8fb0ff;
+  --chart-2: #ff6fa0;
+  --chart-3: #5ad696;
+  --chart-4: #f8c925;
+  --chart-5: #bfa2ff;
+  --chart-6: #5fd0e0;
+  --chart-7: #ff9a5c;
+  --chart-8: #c9c6e0;
   --shadow: 0 1px 0 rgb(0 0 0 / 0.3), 0 16px 32px -20px rgb(0 0 0 / 0.75);
   color-scheme: dark;
 }

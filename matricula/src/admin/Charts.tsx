@@ -1,67 +1,36 @@
 import clsx from 'clsx';
 import type { Rec } from '@/lib/adminData';
 import { charts, compareYears, FAIXAS, type Bar, type Point } from '@/lib/charts';
+import { Columns, Donut, GroupedColumns, HBars } from './ChartKit';
 import { Card } from './ui';
 
-const pct = (n: number, total: number) => (total ? Math.round((n / total) * 100) : 0);
 const km = (n: number) => n.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
 
-/** Barras horizontais com o número e a porcentagem escritos (o gráfico não depende só da cor). */
-function BarList({
-  bars,
-  total,
-  tone = 'primary',
-}: {
-  bars: Bar[];
-  total: number;
-  tone?: 'primary' | 'pink' | 'ok';
-}) {
-  const max = Math.max(1, ...bars.map((b) => b.n));
-  return (
-    <ul className="space-y-2.5">
-      {bars.map((b) => (
-        <li key={b.label}>
-          <div className="flex items-baseline justify-between gap-3 text-sm">
-            <span className="min-w-0 font-semibold break-words">{b.label}</span>
-            <span className="shrink-0 tabular-nums">
-              <strong>{b.n}</strong> <span className="text-fg-muted">· {pct(b.n, total)}%</span>
-            </span>
-          </div>
-          <div className="mt-1 h-2.5 overflow-hidden rounded-full bg-fg/10" aria-hidden="true">
-            <div
-              className={clsx(
-                'h-full rounded-full',
-                tone === 'primary' && 'bg-primary',
-                tone === 'pink' && 'bg-pink',
-                tone === 'ok' && 'bg-ok',
-              )}
-              style={{ width: `${(b.n / max) * 100}%` }}
-            />
-          </div>
-        </li>
-      ))}
-    </ul>
-  );
-}
+type Kind = 'donut' | 'columns' | 'hbars';
 
+/** Um gráfico num cartão: pizza, colunas ou barras com eixo. */
 function ChartCard({
   title,
   bars,
   total,
-  tone,
+  kind,
+  fill,
   note,
 }: {
   title: string;
   bars: Bar[];
   total: number;
-  tone?: 'primary' | 'pink' | 'ok';
+  kind: Kind;
+  fill?: string;
   note?: string;
 }) {
   if (!bars.some((b) => b.n > 0)) return null;
   return (
     <Card title={title}>
       {note && <p className="-mt-1 mb-3 text-sm text-fg-muted">{note}</p>}
-      <BarList bars={bars} total={total} tone={tone} />
+      {kind === 'donut' && <Donut bars={bars} total={total} title={title} />}
+      {kind === 'columns' && <Columns bars={bars} total={total} title={title} fill={fill} />}
+      {kind === 'hbars' && <HBars bars={bars} total={total} title={title} fill={fill} />}
     </Card>
   );
 }
@@ -146,57 +115,37 @@ function DistanceMap({ pontos, escola }: { pontos: Point[]; escola: [number, num
 }
 
 function CompareYears({ rows }: { rows: unknown[][] }) {
-  const anos = compareYears(rows);
+  const anos = [...compareYears(rows)].sort((a, b) => periodKey(a.periodo) - periodKey(b.periodo));
   if (anos.length === 0) return null;
   const cursos = [...new Set(anos.flatMap((a) => a.cursos.map((c) => c.label)))].sort();
-  const max = Math.max(1, ...anos.flatMap((a) => a.cursos.map((c) => c.n)));
   return (
     <Card title="Comparar anos">
       <p className="-mt-1 mb-3 text-sm text-fg-muted">
         Matrículas ativas por curso em cada ano ou semestre.
       </p>
-      <div className="space-y-5">
-        {cursos.map((curso) => (
-          <div key={curso}>
-            <p className="text-sm font-bold">{curso}</p>
-            <ul className="mt-1.5 space-y-1.5">
-              {anos.map((a) => {
-                const n = a.cursos.find((c) => c.label === curso)?.n ?? 0;
-                return (
-                  <li
-                    key={a.periodo}
-                    className="grid grid-cols-[4rem_minmax(0,1fr)_2.5rem] items-center gap-2 text-sm"
-                  >
-                    <span className="text-fg-muted tabular-nums">{a.periodo}</span>
-                    <span
-                      className="h-2.5 overflow-hidden rounded-full bg-fg/10"
-                      aria-hidden="true"
-                    >
-                      <span
-                        className="block h-full rounded-full bg-primary"
-                        style={{ width: `${(n / max) * 100}%` }}
-                      />
-                    </span>
-                    <strong className="text-right tabular-nums">{n}</strong>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
+      <GroupedColumns
+        title="Matrículas por curso em cada ano"
+        series={cursos}
+        groups={anos.map((a) => ({
+          label: a.periodo,
+          values: cursos.map((c) => a.cursos.find((x) => x.label === c)?.n ?? 0),
+        }))}
+      />
+      <p className="mt-3 border-t border-fg/10 pt-3 text-sm">
+        Total:{' '}
+        {anos.map((a, i) => (
+          <span key={a.periodo}>
+            {i > 0 && ' · '}
+            {a.periodo} <strong className="tabular-nums">{a.total}</strong>
+          </span>
         ))}
-        <p className="border-t border-fg/10 pt-3 text-sm">
-          Total:{' '}
-          {anos.map((a, i) => (
-            <span key={a.periodo}>
-              {i > 0 && ' · '}
-              {a.periodo} <strong className="tabular-nums">{a.total}</strong>
-            </span>
-          ))}
-        </p>
-      </div>
+      </p>
     </Card>
   );
 }
+
+const periodKey = (p: string) =>
+  Number(p.slice(0, 4)) * 10 + (p.length > 4 ? Number(p.slice(5)) : 0);
 
 export function Charts({
   header,
@@ -229,8 +178,14 @@ export function Charts({
               Onde moram
             </h2>
             <div className="grid gap-6 lg:grid-cols-2">
-              <ChartCard title="Por cidade" bars={c.cidades} total={c.total} />
-              <ChartCard title="Por bairro" bars={c.bairros} total={c.total} tone="pink" />
+              <ChartCard title="Por cidade" bars={c.cidades} total={c.total} kind="hbars" />
+              <ChartCard
+                title="Por bairro"
+                bars={c.bairros}
+                total={c.total}
+                kind="hbars"
+                fill="var(--chart-2)"
+              />
             </div>
           </section>
 
@@ -245,7 +200,12 @@ export function Charts({
                     Em média, <strong className="text-fg">{km(c.mediaKm)} km</strong> em linha reta.
                   </p>
                 )}
-                <BarList bars={c.distancia} total={c.total} tone="ok" />
+                <Columns
+                  bars={c.distancia}
+                  total={c.total}
+                  title="Faixas de distância"
+                  fill="var(--chart-3)"
+                />
                 {semDistancia > 0 && (
                   <p className="mt-3 text-sm text-fg-muted">
                     "Sem informação": matrícula antiga ou bairro que o mapa não achou. Na planilha,
@@ -267,15 +227,27 @@ export function Charts({
               Perfil dos alunos
             </h2>
             <div className="grid gap-6 lg:grid-cols-2">
-              <ChartCard title="Idade" bars={c.idade} total={c.total} note="Idade hoje." />
-              <ChartCard title="Sexo" bars={c.sexo} total={c.total} tone="pink" />
-              <ChartCard title="Cor ou raça" bars={c.cor} total={c.total} />
-              <ChartCard title="Renda da família" bars={c.renda} total={c.total} tone="ok" />
+              <ChartCard
+                title="Idade"
+                bars={c.idade}
+                total={c.total}
+                kind="columns"
+                note="Idade hoje."
+              />
+              <ChartCard title="Sexo" bars={c.sexo} total={c.total} kind="donut" />
+              <ChartCard title="Cor ou raça" bars={c.cor} total={c.total} kind="donut" />
               <ChartCard
                 title="Onde fez o ensino médio"
                 bars={c.escola}
                 total={c.total}
-                tone="pink"
+                kind="donut"
+              />
+              <ChartCard
+                title="Renda da família"
+                bars={c.renda}
+                total={c.total}
+                kind="hbars"
+                fill="var(--chart-3)"
               />
             </div>
           </section>
