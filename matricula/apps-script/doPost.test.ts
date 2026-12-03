@@ -97,11 +97,14 @@ describe('Apps Script de ponta a ponta (planilha falsa)', () => {
     ).toMatchObject({ status: 'erro' });
   });
 
-  it('envio entra na fila, grava como Matriculado e atualiza o resumo sem refazer a formatação', () => {
+  it('envio entra na fila, grava como Matriculado; o resumo se atualiza no gatilho de 5 minutos', () => {
     const env = loadScript({ matriculas: existing(3), aprovados: APROVADOS });
     const r = env.doPost(envelope());
     expect(r).toMatchObject({ status: 'ok', protocolo: 'MAT-2026-0004' });
     expect(env.stats.locks).toBe(1);
+    // O envio não refaz o resumo (deixaria a fila lenta com muitos alunos ao mesmo tempo).
+    expect(env.sheet('Resumo por curso').stats.clearContents).toBe(0);
+    env.timer();
     const sheet = env.sheet('2026');
     expect(sheet.grid[4].slice(0, 7)).toMatchObject({
       1: 'MAT-2026-0004',

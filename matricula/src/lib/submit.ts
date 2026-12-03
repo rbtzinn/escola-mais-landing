@@ -137,13 +137,27 @@ export async function checkInicio(
 }
 
 /** Envia a matrícula. A planilha confere tudo de novo antes de gravar. */
+/** Falha que vale tentar de novo: sem resposta ou a planilha não conseguiu gravar a tempo. */
+const congestionado = (d: Reply | null) =>
+  !d || (d.status === 'erro' && /Falha ao gravar/.test(d.message ?? ''));
+
 export async function submitMatricula(
   url: string,
   payload: Payload,
   fetcher: typeof fetch = fetch,
+  /** Esperas antes de cada nova tentativa (ms). */
+  waits: number[] = [3000, 8000],
 ): Promise<SubmitResult> {
   if (!url) return { status: 'sem_configuracao' };
-  const data = await post(url, { ...payload, cpf: onlyDigits(payload.cpf) }, fetcher);
+  const body = { ...payload, cpf: onlyDigits(payload.cpf) };
+  let data = await post(url, body, fetcher);
+  // Planilha congestionada (muitos alunos ao mesmo tempo) ou rede instável: tenta de novo sozinho.
+  // Se o envio anterior chegou a gravar, o novo vale e o anterior vira Cancelado (mesmo CPF).
+  for (const ms of waits) {
+    if (!congestionado(data)) break;
+    await new Promise((r) => setTimeout(r, ms));
+    data = await post(url, body, fetcher);
+  }
   if (data?.status === 'ok' && data.protocolo)
     return {
       status: 'ok',

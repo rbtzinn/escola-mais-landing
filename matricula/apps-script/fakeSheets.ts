@@ -167,6 +167,8 @@ export interface Env {
   setup: () => void;
   /** Alguém digita na planilha: grava o valor e roda o gatilho de edição (atualizarResumo). */
   edit: (sheet: string, row: number, col: number, value: string, user?: string) => void;
+  /** O gatilho de tempo (a cada 5 minutos) roda o atualizarResumo. */
+  timer: () => void;
 }
 
 export interface Seed {
@@ -321,6 +323,7 @@ export function loadScript(seed: Seed = {}): Env {
     doPost: (body) =>
       JSON.parse(fresh().doPost({ postData: { contents: JSON.stringify(body) } }).content),
     setup: () => fresh().setup(),
+    timer: () => fresh().atualizarResumo({}),
     edit: (name, row, col, value, user) => {
       const sh = sheets.find((x) => x.name === name)!;
       const oldValue = String(sh.at(row, col));

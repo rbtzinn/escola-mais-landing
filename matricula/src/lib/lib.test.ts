@@ -276,9 +276,32 @@ describe('planilha, rascunho e envio', () => {
     });
     const down = vi.fn(() => Promise.reject(new Error('rede')));
     expect(
-      (await submitMatricula('https://x', payload, down as unknown as typeof fetch)).status,
+      (await submitMatricula('https://x', payload, down as unknown as typeof fetch, [0, 0])).status,
     ).toBe('erro');
+    expect(down).toHaveBeenCalledTimes(3); // a primeira e mais duas tentativas
     expect(await submitMatricula('', payload)).toEqual({ status: 'sem_configuracao' });
+  });
+  it('planilha congestionada: tenta de novo sozinho e grava', async () => {
+    const payload = {
+      token: 't',
+      periodo: '2027',
+      cpf: '529.982.247-25',
+      columns: ['a'],
+      row: ['b'],
+    };
+    const busy = vi
+      .fn()
+      .mockImplementationOnce(() =>
+        json({ status: 'erro', message: 'Falha ao gravar na planilha.' }),
+      )
+      .mockImplementationOnce(() => json({ status: 'ok', protocolo: 'MAT-2027-0007' }));
+    const r = await submitMatricula('https://x', payload, busy as unknown as typeof fetch, [0, 0]);
+    expect(r).toMatchObject({ status: 'ok', protocolo: 'MAT-2027-0007' });
+    expect(busy).toHaveBeenCalledTimes(2);
+    // Recusa de verdade (ex.: fora do período) não repete.
+    const fora = vi.fn(() => json({ status: 'fora_do_periodo', inicio: '', fim: '' }));
+    await submitMatricula('https://x', payload, fora as unknown as typeof fetch, [0, 0]);
+    expect(fora).toHaveBeenCalledTimes(1);
   });
   it('aquecimento: manda só um ping, sem dados, devolve o ano do painel e ignora falhas', async () => {
     const ok = vi.fn(() =>
