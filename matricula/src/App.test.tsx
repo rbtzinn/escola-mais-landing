@@ -67,6 +67,50 @@ describe('formulário de matrícula', () => {
     });
   });
 
+  it('fora do período, já abre bloqueado; quem foi liberado pela escola entra com CPF e nascimento', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(submitModule, 'warmUp').mockResolvedValue({
+      periodo: '',
+      formulario: null,
+      matricula: { status: 'depois', inicio: '01/12/2026', fim: '02/12/2026' },
+    });
+    const conferir = vi
+      .spyOn(submitModule, 'checkInicio')
+      .mockResolvedValueOnce({ status: 'fora_do_periodo', inicio: '01/12/2026', fim: '02/12/2026' })
+      .mockResolvedValueOnce({ status: 'ok' });
+    render(<App />);
+    expect(
+      await screen.findByRole('heading', { name: 'As matrículas estão encerradas' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/de 01\/12\/2026 até 02\/12\/2026/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Continuar/ })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Fui liberado pela escola' }));
+    await user.type(screen.getByLabelText('Seu CPF'), '52998224725');
+    await user.type(screen.getByLabelText('Data de nascimento'), '15032010');
+    await user.click(screen.getByRole('button', { name: 'Conferir e entrar' }));
+    expect(await screen.findByText(/Não achamos liberação/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Conferir e entrar' }));
+    expect(await screen.findByRole('button', { name: /^Continuar/ })).toBeInTheDocument();
+    expect(conferir).toHaveBeenLastCalledWith(
+      expect.any(String),
+      expect.objectContaining({ cpf: '529.982.247-25', nascimento: '15/03/2010' }),
+    );
+    expect(localStorage.getItem('matricula:rascunho:integrado')).toContain('529.982.247-25');
+  });
+
+  it('antes de abrir, diz o dia que abre', async () => {
+    vi.spyOn(submitModule, 'warmUp').mockResolvedValue({
+      periodo: '',
+      formulario: null,
+      matricula: { status: 'antes', inicio: '10/01/2027', fim: '20/01/2027' },
+    });
+    render(<App />);
+    expect(
+      await screen.findByText(/Abrem em 10\/01\/2027 e vão até 20\/01\/2027/),
+    ).toBeInTheDocument();
+  });
+
   it('não avança sem o consentimento e mostra o erro', async () => {
     const user = userEvent.setup();
     render(<App />);

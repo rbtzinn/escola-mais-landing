@@ -282,11 +282,17 @@ describe('planilha, rascunho e envio', () => {
   });
   it('aquecimento: manda só um ping, sem dados, devolve o ano do painel e ignora falhas', async () => {
     const ok = vi.fn(() =>
-      json({ status: 'ok', periodo: '2028', formulario: { versao: 2, dados: '{"v":1}' } }),
+      json({
+        status: 'ok',
+        periodo: '2028',
+        formulario: { versao: 2, dados: '{"v":1}' },
+        matricula: { status: 'depois', inicio: '01/12/2026', fim: '02/12/2026' },
+      }),
     );
     expect(await warmUp('https://x', ok as unknown as typeof fetch)).toEqual({
       periodo: '2028',
       formulario: { versao: 2, dados: '{"v":1}' },
+      matricula: { status: 'depois', inicio: '01/12/2026', fim: '02/12/2026' },
     });
     expect(ok).toHaveBeenCalledTimes(1);
     expect(
@@ -297,6 +303,7 @@ describe('planilha, rascunho e envio', () => {
     expect(await warmUp('https://x', old as unknown as typeof fetch)).toEqual({
       periodo: '',
       formulario: { versao: 0, dados: '' },
+      matricula: null,
     });
     const down = vi.fn(() => Promise.reject(new Error('rede')));
     expect(await warmUp('https://x', down as unknown as typeof fetch)).toEqual({
