@@ -65,7 +65,11 @@ const login = (env: Env, user = 'admin', senha = 'senha-forte-1') =>
 describe('Apps Script de ponta a ponta (planilha falsa)', () => {
   it('ping só acorda o script: não lê planilha nem entra na fila', () => {
     const env = loadScript({ matriculas: existing(30) });
-    expect(env.doPost({ action: 'ping' })).toEqual({ status: 'ok' });
+    // Config vazia: período sem datas, aberto.
+    expect(env.doPost({ action: 'ping' })).toEqual({
+      status: 'ok',
+      matricula: { status: 'aberto', inicio: '', fim: '' },
+    });
     expect(env.stats).toEqual({ locks: 0, getSheets: 0 });
     expect(env.ss.sheets.every((sh) => sh.stats.calls === 0)).toBe(true);
   });
@@ -380,7 +384,7 @@ describe('Apps Script de ponta a ponta (planilha falsa)', () => {
     const prox = String(new Date().getFullYear() + 1);
     const env = loadScript({ matriculas: existing(2) });
     env.setup();
-    expect(env.doPost({ action: 'ping' })).toEqual({ status: 'ok' }); // sem ano na Config
+    expect(env.doPost({ action: 'ping' })).not.toHaveProperty('periodo'); // sem ano na Config
     const dir = login(env);
     env.doPost({
       action: 'usuario_add',
@@ -411,7 +415,7 @@ describe('Apps Script de ponta a ponta (planilha falsa)', () => {
 
     // O site lê o ano no ping, sem entrar na fila.
     env.stats.locks = 0;
-    expect(env.doPost({ action: 'ping' })).toEqual({ status: 'ok', periodo: prox });
+    expect(env.doPost({ action: 'ping' })).toMatchObject({ status: 'ok', periodo: prox });
     expect(env.stats.locks).toBe(0);
 
     // Página aberta antes da troca manda o ano velho: vale o da Config, também na coluna.

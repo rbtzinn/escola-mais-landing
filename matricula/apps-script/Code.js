@@ -1481,6 +1481,11 @@ function ping_() {
     var periodo = config ? currentPeriod_(config) : periodFor(props_().getProperty('PERIODO'), new Date().getFullYear());
     var out = { status: 'ok' };
     if (periodo) out.periodo = periodo;
+    // Período de inscrição: o site já abre mostrando se está fechado (sem esperar o CPF).
+    if (config) {
+      var per = readPeriod_(config);
+      out.matricula = { status: periodStatus(todayKey_(), per.start, per.end), inicio: formatKey(per.start), fim: formatKey(per.end) };
+    }
     // O formulário editado no painel (só a última versão).
     var form = ss.getSheetByName(FORM_NAME);
     var atual = form ? readForm_(form) : null;

@@ -1,6 +1,7 @@
 import clsx from 'clsx';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CONFIG, periodoValido, tituloFor } from '@/config';
+import { ClosedGate } from '@/components/ClosedGate';
 import { FieldView } from '@/components/FieldView';
 import { Icon } from '@/components/icons';
 import { useTheme } from '@/hooks/useTheme';
@@ -32,6 +33,7 @@ import {
   checkInicio,
   submitMatricula,
   warmUp,
+  type Janela,
   type SubmitResult,
 } from '@/lib/submit';
 import { firstInvalidStep, validateStep } from '@/lib/validate';
@@ -130,6 +132,10 @@ export default function App() {
   const [confirmReset, setConfirmReset] = useState(false);
   const [checking, setChecking] = useState(false);
   const [checkMsg, setCheckMsg] = useState('');
+  /** Período de inscrição, lido ao abrir: fora dele, o formulário já abre bloqueado. */
+  const [janela, setJanela] = useState<Janela | null>(null);
+  /** Liberado pela escola (exceção) na tela de bloqueio. */
+  const [liberado, setLiberado] = useState(false);
   const checkRef = useRef<HTMLDivElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const firstRender = useRef(true);
@@ -152,9 +158,10 @@ export default function App() {
     let alive = true;
     // Planilha lenta: depois de 8 segundos, segue com o último formulário conhecido.
     const timer = setTimeout(() => setWaiting(false), 8000);
-    void warmUp(CONFIG.appsScriptUrl).then(({ periodo: p, formulario }) => {
+    void warmUp(CONFIG.appsScriptUrl).then(({ periodo: p, formulario, matricula }) => {
       if (!alive) return;
       setWaiting(false);
+      setJanela(matricula ?? null);
       if (formulario && !PREVIA) {
         setForm(formulario.dados);
         saveForm(CONFIG.slug, formulario);
@@ -308,6 +315,47 @@ export default function App() {
   };
 
   const progress = phase === 'form' ? pos / visible.length : 1;
+
+  if (!PREVIA && janela && janela.status !== 'aberto' && !liberado && phase !== 'done')
+    return (
+      <div className="min-h-screen">
+        <header className="paper-blue text-cream">
+          <div className="mx-auto flex max-w-5xl items-center gap-4 px-5 py-8 sm:px-8">
+            <img
+              src={CONFIG.logo}
+              alt={`Logo da ${CONFIG.escola}`}
+              width={600}
+              height={367}
+              className="h-16 w-auto shrink-0 rounded-2xl sm:h-20"
+            />
+            <div className="min-w-0">
+              <p className="font-display text-xl font-bold text-cream/85">{CONFIG.escola}</p>
+              <h1 className="font-pixel text-4xl leading-[0.85] uppercase sm:text-6xl">
+                Matrícula {periodo}{' '}
+                <span className="font-display text-2xl font-bold text-pink normal-case">
+                  {CONFIG.modalidade}
+                </span>
+              </h1>
+            </div>
+          </div>
+        </header>
+        <main className="px-5 py-10 sm:px-8">
+          <ClosedGate
+            janela={janela}
+            periodo={periodo}
+            onLiberado={(cpf, nasc) => {
+              setValues((v) => ({
+                ...v,
+                aluno_cpf: cpf,
+                aluno_nascimento: nasc,
+                [CONFERIDO_CHAVE]: `${onlyDigits(cpf)}|${nasc}`,
+              }));
+              setLiberado(true);
+            }}
+          />
+        </main>
+      </div>
+    );
 
   if (waiting)
     return (

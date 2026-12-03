@@ -83,6 +83,15 @@ export interface PingInfo {
   periodo: string;
   /** null: a planilha não respondeu; versão 0: vale o formulário de fábrica. */
   formulario: { versao: number; dados: string } | null;
+  /** Período de inscrição hoje (null: a planilha não disse). */
+  matricula?: Janela | null;
+}
+
+/** Situação do período de inscrição: antes de abrir, aberto ou encerrado. */
+export interface Janela {
+  status: 'antes' | 'aberto' | 'depois';
+  inicio: string;
+  fim: string;
 }
 
 /**
@@ -93,14 +102,17 @@ export interface PingInfo {
  */
 export async function warmUp(url: string, fetcher: typeof fetch = fetch): Promise<PingInfo> {
   if (!url) return { periodo: '', formulario: null };
-  const data = await post<Reply & { formulario?: { versao?: number; dados?: string } }>(
-    url,
-    { action: 'ping' },
-    fetcher,
-  );
+  const data = await post<
+    Reply & { formulario?: { versao?: number; dados?: string }; matricula?: Partial<Janela> }
+  >(url, { action: 'ping' }, fetcher);
   if (!data) return { periodo: '', formulario: null };
   const f = data.formulario;
+  const m = data.matricula;
   return {
+    matricula:
+      m && (m.status === 'antes' || m.status === 'aberto' || m.status === 'depois')
+        ? { status: m.status, inicio: String(m.inicio ?? ''), fim: String(m.fim ?? '') }
+        : null,
     periodo: typeof data.periodo === 'string' ? data.periodo : '',
     formulario:
       f && typeof f.dados === 'string'
