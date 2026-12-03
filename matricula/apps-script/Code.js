@@ -154,7 +154,7 @@ var MAX_COLUMNS = 400;
 var MAX_CELL = 1000;
 
 /** Limites contra quem tenta lotar a planilha ou adivinhar dados. */
-var MAX_REQUESTS_PER_MINUTE = 60; // todos os alunos juntos
+var MAX_REQUESTS_PER_MINUTE = 300; // todos os alunos juntos (cada matrícula faz 2: conferência e envio)
 
 var BLUE = '#0032a8';
 var CREAM = '#fef1cf';
@@ -660,13 +660,22 @@ function doPost(e) {
     // A conferência do começo só lê: não entra na fila das gravações. Os contadores de tentativas
     // (CacheService) podem contar a menos numa corrida, o que é aceitável.
     if (data.action === 'check') return json(check_(data));
-    // A distância busca o bairro no serviço de mapas (só na 1ª vez de cada bairro): fora da fila.
-    data._distancia = distanceForData_(ensureSheets_(), data);
-    return json(
-      withLock_(function () {
-        return save_(data);
-      }),
-    );
+    // Tudo o que só lê fica fora da fila (conferências, distância); na fila, só a gravação da
+    // linha, para muitos alunos ao mesmo tempo não esperarem uns pelos outros.
+    var made = ensureSheets_();
+    data._distancia = distanceForData_(made, data);
+    var prep = prepareSave_(made, data);
+    if (prep.result) return json(prep.result);
+    var saved = writeRow_(prep, data);
+    afterSave_(made, prep, data, saved);
+    // Para o comprovante: data e hora do envio e os próximos passos que a escola escreveu.
+    return json({
+      status: 'ok',
+      protocolo: saved.protocolo,
+      enviadoEm: saved.enviadoEm,
+      proximos: readNextSteps_(made.config),
+      periodo: prep.periodo,
+    });
   } catch (err) {
     return json({ status: 'erro', message: 'Falha ao gravar na planilha.' });
   }
@@ -674,7 +683,7 @@ function doPost(e) {
 
 function withLock_(fn) {
   var lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  lock.waitLock(30000);
   try {
     return fn();
   } finally {
@@ -715,17 +724,16 @@ function check_(data) {
   return { status: 'ok' };
 }
 
-function save_(data) {
-  var made = ensureSheets_();
+/** Antes da fila: período, aba, travas (período e exceção) e lista de aprovados. */
+function prepareSave_(made, data) {
   // O ano escolhido no painel manda; o que o site mandou só vale se a Config estiver em branco.
   var periodo =
     currentPeriod_(made.config) || periodFor(data.periodo, new Date().getFullYear()) || made.periods[0] || String(new Date().getFullYear());
-  var sheet = periodSheet_(made, periodo, true);
   var ia = data.columns.indexOf(YEAR_COLUMN);
   if (ia >= 0) data.row[ia] = periodo;
   var nascimento = columnValue(data, 'Data de nascimento');
   var g = gate_(made, data.cpf, nascimento);
-  if (g.result) return g.result;
+  if (g.result) return { result: g.result };
   var lista = approvalCheck(
     readApprovedSheet_(made.approved),
     data.cpf,
@@ -733,26 +741,51 @@ function save_(data) {
     columnValue(data, 'Modalidade'),
     columnValue(data, 'Curso'),
   );
+  return { periodo: periodo, exception: g.exception, lista: lista, made: made };
+}
 
+/**
+ * Grava a matrícula. Só a reserva da linha entra na fila (um contador nas propriedades do script,
+ * sem tocar na planilha); a gravação em si acontece fora dela, cada aluno na sua linha, ao mesmo
+ * tempo que os outros.
+ */
+function writeRow_(prep, data) {
+  var sheet = periodSheet_(prep.made, prep.periodo, true);
   var header = ensureHeader_(sheet, data.columns, data.ids);
-  var dataRows = Math.max(sheet.getLastRow() - 1, 0);
-  var protocolo = makeProtocol(periodo, dataRows + 1);
+  var line = withLock_(function () {
+    return reserveLine_(sheet);
+  });
+  var protocolo = makeProtocol(prep.periodo, line - 1);
   var enviadoEm = stamp_();
-  var row = buildRow(header, data, protocolo, enviadoEm, lista, data._distancia);
-  sheet.getRange(dataRows + 2, 1, 1, row.length).setNumberFormat('@').setValues([row]);
-  // Mesmo CPF enviou de novo: vale o último envio e os anteriores viram Cancelado.
-  cancelPrevious_(sheet, header, data.cpf, dataRows + 2, protocolo);
+  var row = buildRow(header, data, protocolo, enviadoEm, prep.lista, data._distancia);
+  sheet.getRange(line, 1, 1, row.length).setNumberFormat('@').setValues([row]);
+  return { sheet: sheet, header: header, line: line, protocolo: protocolo, enviadoEm: enviadoEm };
+}
 
-  if (g.exception) {
+/**
+ * Próxima linha livre da aba (2 = primeira matrícula). Vale o maior entre o contador (linhas já
+ * reservadas, mesmo que ainda não gravadas) e a última linha da planilha (alguém pode ter
+ * acrescentado linhas à mão). Chamar dentro da fila.
+ */
+function reserveLine_(sheet) {
+  var key = 'LINHA:' + sheet.getName();
+  var props = props_();
+  var last = Math.max(Number(props.getProperty(key)) || 0, sheet.getLastRow(), 1);
+  props.setProperty(key, String(last + 1));
+  return last + 1;
+}
+
+/** Depois da fila: cancela envios anteriores do mesmo CPF e marca a exceção como usada. */
+function afterSave_(made, prep, data, saved) {
+  // Mesmo CPF enviou de novo: vale o último envio e os anteriores viram Cancelado.
+  cancelPrevious_(saved.sheet, saved.header, data.cpf, saved.line, saved.protocolo);
+  if (prep.exception) {
     // A exceção vale uma vez só.
     var excHeader = made.exceptions.getRange(1, 1, 1, Math.max(made.exceptions.getLastColumn(), 1)).getValues()[0];
     var usedCol = excHeader.indexOf('Usada em') + 1;
     if (usedCol > 0)
-      made.exceptions.getRange(g.exception.linha, usedCol).setNumberFormat('@').setValue(stamp_() + ' · ' + protocolo);
+      made.exceptions.getRange(prep.exception.linha, usedCol).setNumberFormat('@').setValue(stamp_() + ' · ' + saved.protocolo);
   }
-  writeSummary_(made);
-  // Para o comprovante: data e hora do envio e os próximos passos que a escola escreveu.
-  return { status: 'ok', protocolo: protocolo, enviadoEm: enviadoEm, proximos: readNextSteps_(made.config), periodo: periodo };
 }
 
 /** Cabeçalho com as colunas fixas e as novas do formulário; reescreve e formata se mudou. */
@@ -942,13 +975,15 @@ function publishFromSheet_(made, mudancas, email) {
 
 function cancelPrevious_(sheet, header, cpf, newRow, protocolo) {
   var ic = header.indexOf('CPF do aluno');
+  var is = header.indexOf('Status');
   var lastRow = sheet.getLastRow();
-  if (lastRow < 2) return;
-  var rows = sheet.getRange(2, 1, lastRow - 1, header.length).getValues();
-  rows.forEach(function (r, i) {
+  if (lastRow < 2 || ic < 0) return;
+  // Lê só a coluna do CPF (e a do Status das linhas do mesmo CPF), não a planilha inteira.
+  var cpfs = sheet.getRange(2, ic + 1, lastRow - 1, 1).getValues();
+  cpfs.forEach(function (r, i) {
     var line = i + 2;
-    if (line === newRow || normCpf(r[ic]) !== normCpf(cpf)) return;
-    if (String(r[header.indexOf('Status')]).trim() === 'Cancelado') return;
+    if (line === newRow || normCpf(r[0]) !== normCpf(cpf)) return;
+    if (is >= 0 && String(sheet.getRange(line, is + 1).getValue()).trim() === 'Cancelado') return;
     setCells_(sheet, header, line, {
       Status: 'Cancelado',
       'Observação': 'Substituída por ' + protocolo,
@@ -2028,6 +2063,8 @@ function installSummaryTrigger_(ss) {
     if (t.getHandlerFunction() === 'atualizarResumo') ScriptApp.deleteTrigger(t);
   });
   ScriptApp.newTrigger('atualizarResumo').forSpreadsheet(ss).onEdit().create();
+  // O envio não refaz o resumo (deixaria a fila lenta): ele se atualiza a cada 5 minutos.
+  ScriptApp.newTrigger('atualizarResumo').timeBased().everyMinutes(5).create();
 }
 
 /**

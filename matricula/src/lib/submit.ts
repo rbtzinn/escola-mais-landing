@@ -121,6 +121,32 @@ export async function warmUp(url: string, fetcher: typeof fetch = fetch): Promis
   };
 }
 
+/** Falha que vale tentar de novo: sem resposta ou a planilha não conseguiu gravar a tempo. */
+const congestionado = (d: Reply | null) =>
+  !d || (d.status === 'erro' && /Falha ao gravar/.test(d.message ?? ''));
+
+/**
+ * POST com novas tentativas. Uma conta Google comum roda uns 30 scripts ao mesmo tempo: além
+ * disso, o Google devolve uma página de erro (vira null aqui). As esperas são sorteadas em volta
+ * de `waits`, para os alunos não voltarem todos no mesmo instante.
+ */
+async function postRetrying(
+  url: string,
+  body: object,
+  fetcher: typeof fetch,
+  waits: number[],
+  onRetry?: () => void,
+): Promise<Reply | null> {
+  let data = await post(url, body, fetcher);
+  for (const ms of waits) {
+    if (!congestionado(data)) break;
+    onRetry?.();
+    await new Promise((r) => setTimeout(r, ms * (0.6 + Math.random() * 0.8)));
+    data = await post(url, body, fetcher);
+  }
+  return data;
+}
+
 /**
  * Confere, antes do aluno preencher o resto, se a matrícula está aberta para esse CPF e
  * nascimento (período ou exceção). A lista de aprovados não bloqueia: vira checklist na planilha.
@@ -129,9 +155,15 @@ export async function checkInicio(
   url: string,
   input: { token: string; periodo: string; cpf: string; nascimento: string },
   fetcher: typeof fetch = fetch,
+  /** Esperas antes de cada nova tentativa (ms). */
+  waits: number[] = [1500, 4000, 8000, 15000],
+  /** Avisado a cada nova tentativa (a tela diz "Muita gente agora…"). */
+  onRetry?: () => void,
 ): Promise<CheckResult> {
   if (!url) return { status: 'sem_configuracao' };
-  const data = await post(url, { ...input, action: 'check', cpf: onlyDigits(input.cpf) }, fetcher);
+  const body = { ...input, action: 'check', cpf: onlyDigits(input.cpf) };
+  // Planilha congestionada ou rede instável: tenta de novo sozinho, como no envio.
+  const data = await postRetrying(url, body, fetcher, waits, onRetry);
   if (data?.status === 'ok') return { status: 'ok' };
   return blocked(data);
 }
@@ -141,9 +173,16 @@ export async function submitMatricula(
   url: string,
   payload: Payload,
   fetcher: typeof fetch = fetch,
+  /** Esperas antes de cada nova tentativa (ms). */
+  waits: number[] = [2000, 4000, 8000, 15000, 25000],
+  /** Avisado a cada nova tentativa (a tela diz "Muita gente enviando agora…"). */
+  onRetry?: () => void,
 ): Promise<SubmitResult> {
   if (!url) return { status: 'sem_configuracao' };
-  const data = await post(url, { ...payload, cpf: onlyDigits(payload.cpf) }, fetcher);
+  const body = { ...payload, cpf: onlyDigits(payload.cpf) };
+  // Planilha congestionada (muitos alunos ao mesmo tempo) ou rede instável: tenta de novo sozinho.
+  // Se o envio anterior chegou a gravar, o novo vale e o anterior vira Cancelado (mesmo CPF).
+  const data = await postRetrying(url, body, fetcher, waits, onRetry);
   if (data?.status === 'ok' && data.protocolo)
     return {
       status: 'ok',

@@ -97,11 +97,14 @@ describe('Apps Script de ponta a ponta (planilha falsa)', () => {
     ).toMatchObject({ status: 'erro' });
   });
 
-  it('envio entra na fila, grava como Matriculado e atualiza o resumo sem refazer a formatação', () => {
+  it('envio entra na fila, grava como Matriculado; o resumo se atualiza no gatilho de 5 minutos', () => {
     const env = loadScript({ matriculas: existing(3), aprovados: APROVADOS });
     const r = env.doPost(envelope());
     expect(r).toMatchObject({ status: 'ok', protocolo: 'MAT-2026-0004' });
     expect(env.stats.locks).toBe(1);
+    // O envio não refaz o resumo (deixaria a fila lenta com muitos alunos ao mesmo tempo).
+    expect(env.sheet('Resumo por curso').stats.clearContents).toBe(0);
+    env.timer();
     const sheet = env.sheet('2026');
     expect(sheet.grid[4].slice(0, 7)).toMatchObject({
       1: 'MAT-2026-0004',
@@ -558,6 +561,18 @@ describe('Apps Script de ponta a ponta (planilha falsa)', () => {
     const integ = loadScript({ standalone: true, props: { PERIODO: '2027' } });
     integ.setup();
     expect((integ.ss as unknown as { name: string }).name).toBe('2027 Matrícula Integrado ETE Chico Science');
+  });
+
+  it('linha reservada: envios seguidos não se sobrepõem, mesmo com linha acrescentada à mão', () => {
+    const env = loadScript({ matriculas: existing(2) });
+    env.setup();
+    expect(env.doPost(envelope({ periodo: '2026' }))).toMatchObject({ protocolo: 'MAT-2026-0003' });
+    // Alguém colou uma linha à mão no fim da aba.
+    env.sheet('2026').put(5, 2, 'MAT-2026-MANUAL');
+    expect(env.doPost(envelope({ periodo: '2026', cpf: '111.444.777-35' }))).toMatchObject({ protocolo: 'MAT-2026-0005' });
+    expect(env.sheet('2026').grid[4][1]).toBe('MAT-2026-MANUAL');
+    expect(env.sheet('2026').grid[5][1]).toBe('MAT-2026-0005');
+    expect(env.props.get('LINHA:2026')).toBe('6');
   });
 
   it('envio com período fora de hora não cria aba à toa', () => {

@@ -152,6 +152,9 @@ describe('formulário de matrícula', () => {
     expect(check).toHaveBeenCalledWith(
       expect.any(String),
       expect.objectContaining({ nascimento: '15/03/2010' }),
+      undefined,
+      undefined,
+      expect.any(Function), // avisa a tela quando tenta de novo
     );
     await user.type(screen.getByLabelText('Seu CPF'), '1');
     expect(screen.queryByText(/As matrículas estão fechadas/)).not.toBeInTheDocument();
