@@ -154,7 +154,7 @@ var MAX_COLUMNS = 400;
 var MAX_CELL = 1000;
 
 /** Limites contra quem tenta lotar a planilha ou adivinhar dados. */
-var MAX_REQUESTS_PER_MINUTE = 60; // todos os alunos juntos
+var MAX_REQUESTS_PER_MINUTE = 300; // todos os alunos juntos (cada matrícula faz 2: conferência e envio)
 
 var BLUE = '#0032a8';
 var CREAM = '#fef1cf';

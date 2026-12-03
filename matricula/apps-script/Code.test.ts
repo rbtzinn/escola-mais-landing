@@ -192,7 +192,7 @@ describe('Apps Script (funções puras)', () => {
     const cache = fakeCache();
     const now = 1_800_000_000_000;
     let blocked = 0;
-    for (let i = 0; i < 61; i++) if (gs.tooManyRequests(cache, now)) blocked++;
+    for (let i = 0; i < 301; i++) if (gs.tooManyRequests(cache, now)) blocked++;
     expect(blocked).toBe(1);
     expect(gs.tooManyRequests(cache, now + 60_000)).toBe(false);
   });
