@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { CONFIG } from '@/config';
 import type { Rec } from '@/lib/adminData';
 import type { Step } from '@/lib/schema';
+import { usePanelConfig } from './panelConfig';
 import { Button, Notice } from './ui';
 
 /** Reemite o comprovante de matrícula de um aluno (o mesmo PDF que ele baixou ao enviar). */
@@ -16,6 +16,7 @@ export function ReceiptButton({
   steps: Step[];
   proximos: string;
 }) {
+  const CONFIG = usePanelConfig();
   const [busy, setBusy] = useState(false);
   const [erro, setErro] = useState('');
 

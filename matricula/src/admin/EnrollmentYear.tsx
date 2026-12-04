@@ -1,17 +1,18 @@
 import { useState } from 'react';
-import { CONFIG, periodoValido, proximoPeriodo, tituloFor } from '@/config';
+import { periodoValido, proximoPeriodo, tituloFor } from '@/config';
 import { replyMessage } from '@/lib/adminApi';
+import { usePanelConfig } from './panelConfig';
 import type { Run } from './types';
 import { Button, Card, Notice, TextField } from './ui';
-
-const SUB = CONFIG.modalidade === 'Subsequente';
-const NOME = SUB ? 'semestre' : 'ano';
 
 /**
  * Ano (Integrado) ou semestre (Subsequente) em que as matrículas entram. Fica na aba Config da
  * planilha; o formulário lê ao abrir e o título acompanha. Salvar já cria a aba nova.
  */
 export function EnrollmentYear({ atual, run }: { atual: string; run: Run }) {
+  const CONFIG = usePanelConfig();
+  const SUB = CONFIG.modalidade === 'Subsequente';
+  const NOME = SUB ? 'semestre' : 'ano';
   const vigente = atual || CONFIG.periodo;
   const [valor, setValor] = useState(proximoPeriodo(CONFIG.modalidade, vigente));
   const [busy, setBusy] = useState(false);

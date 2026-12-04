@@ -21,12 +21,14 @@ Formulário de matrícula da **ETE Chico Science**, feito para substituir o Goog
 
 São dois links no mesmo site, cada um gravando na **sua planilha**:
 
-| Formulário | Link | Painel | Planilha |
-| --- | --- | --- | --- |
-| 2027 Matrícula Integrado ETE Chico Science | `/integrado` (e o antigo `/`) | `/integrado/admin` (e o antigo `/admin`) | `VITE_APPS_SCRIPT_URL` (ou `VITE_APPS_SCRIPT_URL_INTEGRADO`) |
-| 2027.1 Matrícula Subsequente ETE Chico Science | `/subsequente` | `/subsequente/admin` | `VITE_APPS_SCRIPT_URL_SUBSEQUENTE` |
+| Formulário | Link | Planilha |
+| --- | --- | --- |
+| 2027 Matrícula Integrado ETE Chico Science | `/integrado` (e o antigo `/`) | `VITE_APPS_SCRIPT_URL` (ou `VITE_APPS_SCRIPT_URL_INTEGRADO`) |
+| 2027.1 Matrícula Subsequente ETE Chico Science | `/subsequente` | `VITE_APPS_SCRIPT_URL_SUBSEQUENTE` |
 
-A modalidade vem do link (o aluno não escolhe) e só aparecem os cursos dela. O rascunho e o login do painel são separados por formulário. O token pode ser o mesmo (`VITE_FORM_TOKEN`) ou um por formulário (`VITE_FORM_TOKEN_INTEGRADO`, `VITE_FORM_TOKEN_SUBSEQUENTE`).
+A modalidade vem do link (o aluno não escolhe) e só aparecem os cursos dela. O rascunho é separado por formulário.
+
+O **painel é um link só**: `/admin`. O login entra nas duas planilhas de uma vez (se o usuário existir nas duas) e o seletor **Modalidade** (Integrado ou Subsequente) troca o painel todo, inclusive os gráficos. Se o login só valer numa planilha, ao escolher a outra o painel pede o login daquela. Os endereços antigos `/integrado/admin` e `/subsequente/admin` continuam funcionando e já abrem na modalidade deles. O token pode ser o mesmo (`VITE_FORM_TOKEN`) ou um por formulário (`VITE_FORM_TOKEN_INTEGRADO`, `VITE_FORM_TOKEN_SUBSEQUENTE`).
 
 Na planilha, cada **ano** (Integrado: `2027`) ou **semestre** (Subsequente: `2027.1`, depois `2027.2`) tem a sua aba; a aba antiga "Matrículas" vira `2026`. O painel abre no período mais novo e tem botões para ver os anteriores.
 

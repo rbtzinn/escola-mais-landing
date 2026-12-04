@@ -1,10 +1,10 @@
 import clsx from 'clsx';
 import { useRef, type ReactNode } from 'react';
-import { CONFIG } from '@/config';
 import { Icon, type IconName } from '@/components/icons';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
 import { useTheme } from '@/hooks/useTheme';
 import type { Session } from '@/lib/adminApi';
+import { usePanelConfig } from './panelConfig';
 
 export interface NavTab<T extends string> {
   id: T;
@@ -19,6 +19,7 @@ export interface NavTab<T extends string> {
 const PAPEL = { direcao: 'Direção', coordenacao: 'Coordenação' } as const;
 
 function Brand({ compact = false }: { compact?: boolean }) {
+  const CONFIG = usePanelConfig();
   return (
     <div className="min-w-0">
       <p className={clsx('font-bold tracking-tight', compact ? 'text-lg' : 'text-xl')}>
