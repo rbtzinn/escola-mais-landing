@@ -5,11 +5,15 @@ import { Button, Notice, TextField } from './ui';
 export function Login({
   onLogin,
   url,
+  urls,
   title = 'Entrar no painel',
 }: {
-  onLogin: (s: Session) => void;
+  /** Chamado uma vez por planilha em que o login deu certo (`i`: posição em `urls`). */
+  onLogin: (s: Session, i: number) => void;
   /** Planilha de outro formulário (padrão: a deste painel). */
   url?: string;
+  /** Várias planilhas de uma vez (o /admin entra no Integrado e no Subsequente juntos). */
+  urls?: string[];
   title?: string;
 }) {
   const [login, setLogin] = useState('');
@@ -24,22 +28,33 @@ export function Login({
     }
     setBusy(true);
     setError('');
-    const r = await api(
-      'login',
-      { login: login.trim().toLowerCase(), senha },
-      undefined,
-      fetch,
-      url,
+    const body = { login: login.trim().toLowerCase(), senha };
+    const replies = await Promise.all(
+      (urls ?? [url]).map((u) => api('login', body, undefined, fetch, u)),
     );
     setBusy(false);
-    if (r.status === 'ok')
-      onLogin({
-        sessao: String(r.sessao),
-        nome: String(r.nome),
-        papel: r.papel as Session['papel'],
-        exp: Number(r.exp),
-      });
-    else setError(replyMessage(r));
+    let ok = false;
+    replies.forEach((r, i) => {
+      if (r.status !== 'ok') return;
+      ok = true;
+      onLogin(
+        {
+          sessao: String(r.sessao),
+          nome: String(r.nome),
+          papel: r.papel as Session['papel'],
+          exp: Number(r.exp),
+        },
+        i,
+      );
+    });
+    // Nenhuma deu certo: mostra o erro mais útil (senha errada antes de "sem planilha").
+    if (!ok)
+      setError(
+        replyMessage(
+          replies.find((r) => r.status === 'login_invalido' || r.status === 'muitas_tentativas') ??
+            replies[0],
+        ),
+      );
   };
 
   return (

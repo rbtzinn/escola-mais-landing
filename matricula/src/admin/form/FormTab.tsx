@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CONFIG, FORMULARIOS, type Modalidade } from '@/config';
+import { FORMULARIOS, type Modalidade } from '@/config';
 import { Icon } from '@/components/icons';
 import {
   clearSession,
@@ -9,6 +9,7 @@ import {
   type Session,
 } from '@/lib/adminApi';
 import { Login } from '../Login';
+import { usePanelConfig } from '../panelConfig';
 import { Notice } from '../ui';
 import { FormEditor } from './FormEditor';
 
@@ -27,6 +28,7 @@ export function FormTab({
   onExpired: () => void;
   onPublished: (r: ApiReply) => void;
 }) {
+  const CONFIG = usePanelConfig();
   const [chosen, setChosen] = useState<Modalidade | null>(null);
   const [other, setOther] = useState<Session | null>(() =>
     loadSession(

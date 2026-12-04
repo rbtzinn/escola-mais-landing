@@ -24,7 +24,7 @@ Passo a passo (uns 10 minutos), feito na conta Google que vai ser **dona** das p
 
 7. **Ligar o formulário:** na Vercel, em **Settings > Environment Variables**, crie a URL do passo 6: `VITE_APPS_SCRIPT_URL` na planilha do Integrado e `VITE_APPS_SCRIPT_URL_SUBSEQUENTE` na do Subsequente; e `VITE_FORM_TOKEN` (o código do passo 4; se usar códigos diferentes, `VITE_FORM_TOKEN_INTEGRADO` e `VITE_FORM_TOKEN_SUBSEQUENTE`). Depois, faça um **Redeploy**.
 8. **Compartilhar:** em **Compartilhar**, dê acesso de **Editor** só à direção e à secretaria. Como o script roda como "Eu", quem grava é sempre a conta dona.
-9. **Painel:** abra `/integrado/admin` ou `/subsequente/admin` (ex.: `https://…vercel.app/subsequente/admin`). Cada painel tem os seus usuários, porque são planilhas diferentes. Entre com o login `admin` e a `ADMIN_SENHA`. Na aba **Usuários**, crie um usuário para cada pessoa (direção ou coordenação) e passe o login e a senha para ela. Depois disso, use o `admin` só em emergência.
+9. **Painel:** abra `/admin` (ex.: `https://…vercel.app/admin`) e escolha a modalidade no seletor. Cada planilha tem os seus usuários; crie o mesmo login e senha nas duas para entrar nas duas de uma vez. Entre com o login `admin` e a `ADMIN_SENHA`. Na aba **Usuários**, crie um usuário para cada pessoa (direção ou coordenação) e passe o login e a senha para ela. Depois disso, use o `admin` só em emergência.
 
 ## Painel (/admin)
 

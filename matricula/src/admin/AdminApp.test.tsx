@@ -60,6 +60,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   FORMULARIOS.Integrado.appsScriptUrl = '';
+  FORMULARIOS.Subsequente.appsScriptUrl = '';
 });
 
 const entrar = async (
@@ -148,6 +149,8 @@ describe('painel administrativo', () => {
         'ano_matricula',
         expect.objectContaining({ ano: '2028', periodo: '' }),
         's',
+        expect.anything(),
+        expect.anything(),
       ),
     );
     // O painel volta atualizado e a mensagem continua na tela.
@@ -175,6 +178,8 @@ describe('painel administrativo', () => {
       'status',
       { protocolo: 'MAT-2026-0001', status: 'Pendente', observacao: 'falta comprovante' },
       's',
+      expect.anything(),
+      expect.anything(),
     );
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('region', { name: 'Ana Souza' })).not.toBeInTheDocument();
@@ -225,6 +230,8 @@ describe('painel administrativo', () => {
         periodo: true,
       }),
       's',
+      expect.anything(),
+      expect.anything(),
     );
   });
 
@@ -395,7 +402,13 @@ describe('painel administrativo', () => {
     await waitFor(() =>
       expect(screen.getByRole('button', { name: '2026' })).toHaveAttribute('aria-pressed', 'true'),
     );
-    expect(api).toHaveBeenCalledWith('painel', { periodo: '2026' }, 's');
+    expect(api).toHaveBeenCalledWith(
+      'painel',
+      { periodo: '2026' },
+      's',
+      expect.anything(),
+      expect.anything(),
+    );
   });
 });
 
@@ -409,3 +422,75 @@ async function entrarDepois(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('button', { name: 'Entrar' }));
   await screen.findByRole('heading', { name: 'Visão geral' });
 }
+
+describe('um link só para Integrado e Subsequente', () => {
+  const INT = 'https://int.teste/exec';
+  const SUB = 'https://sub.teste/exec';
+  /** Cada planilha com o seu aluno; `subAceita`: o login também vale na do Subsequente. */
+  const ligar = (subAceita = true) => {
+    FORMULARIOS.Integrado.appsScriptUrl = INT;
+    FORMULARIOS.Subsequente.appsScriptUrl = SUB;
+    api.mockImplementation(
+      async (action: string, _body: object, sessao?: string, _f?: unknown, url?: string) => {
+        if (action === 'login')
+          return url === SUB && !subAceita
+            ? { status: 'login_invalido' }
+            : {
+                status: 'ok',
+                sessao: url === SUB ? 'ss' : 'si',
+                nome: 'Maria',
+                papel: 'direcao',
+                exp: Date.now() + 1e6,
+              };
+        if (action === 'painel') {
+          const p = panel('direcao');
+          const minha = (l: string[]) => (url === SUB) === (l[7] === 'Subsequente');
+          return { ...p, linhas: p.linhas.filter(minha) };
+        }
+        return { status: 'ok', sessao };
+      },
+    );
+  };
+  const login = async (user: ReturnType<typeof userEvent.setup>) => {
+    render(<AdminApp />);
+    await user.type(screen.getByLabelText('Login'), 'maria');
+    await user.type(screen.getByLabelText('Senha'), 'certa1234');
+    await user.click(screen.getByRole('button', { name: 'Entrar' }));
+    await screen.findByRole('heading', { name: 'Visão geral' });
+  };
+
+  it('/admin entra nas duas planilhas e o seletor troca o painel (os gráficos também)', async () => {
+    const user = userEvent.setup();
+    ligar();
+    await login(user);
+    expect(api).toHaveBeenCalledWith('login', expect.anything(), undefined, fetch, INT);
+    expect(api).toHaveBeenCalledWith('login', expect.anything(), undefined, fetch, SUB);
+    const filtro = screen.getByRole('group', { name: 'Modalidade' });
+    expect(within(filtro).getByRole('button', { name: 'Integrado' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    // Só o aluno da planilha do Integrado.
+    expect(screen.getByText('Matrículas ativas').nextSibling).toHaveTextContent('1');
+
+    const nav = screen.getByRole('navigation', { name: 'Seções do painel' });
+    await user.click(within(nav).getByRole('button', { name: 'Gráficos' }));
+    await user.click(within(filtro).getByRole('button', { name: 'Subsequente' }));
+    await waitFor(() => expect(api).toHaveBeenLastCalledWith('painel', {}, 'ss', fetch, SUB));
+    // Continua na aba Gráficos, agora com a planilha do Subsequente.
+    expect(await screen.findByRole('heading', { name: 'Gráficos' })).toBeInTheDocument();
+    expect(localStorage.getItem('admin:modalidade')).toBe('Subsequente');
+  });
+
+  it('login que só vale numa planilha: a outra pede o login dela', async () => {
+    const user = userEvent.setup();
+    ligar(false);
+    await login(user);
+    await user.click(
+      within(screen.getByRole('group', { name: 'Modalidade' })).getByRole('button', {
+        name: 'Subsequente',
+      }),
+    );
+    expect(screen.getByRole('heading', { name: 'Entrar no Subsequente' })).toBeInTheDocument();
+  });
+});

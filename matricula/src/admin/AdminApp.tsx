@@ -1,6 +1,6 @@
 import clsx from 'clsx';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CONFIG } from '@/config';
+import { configFor, FORMULARIOS, type Modalidade } from '@/config';
 import { Icon } from '@/components/icons';
 import {
   api,
@@ -33,9 +33,32 @@ import { Notice, ThemeToggle } from './ui';
 import { Users } from './Users';
 import { FormTab } from './form/FormTab';
 import { applyForm, parseOverride } from '@/lib/formEdit';
+import { PanelConfig } from './panelConfig';
 
-/** O formulário de fábrica; o editado (aba Formulário) vem da planilha com o painel. */
-const BASE = buildSteps(CONFIG);
+const MODALIDADES: Modalidade[] = ['Integrado', 'Subsequente'];
+const MODALIDADE_KEY = 'admin:modalidade';
+
+/**
+ * Modalidade aberta ao entrar: a do endereço antigo (/integrado/admin, /subsequente/admin) ou a
+ * última escolhida no /admin.
+ */
+function initialModalidade(path = window.location.pathname): Modalidade {
+  const m = /^\/(integrado|subsequente)\//i.exec(path)?.[1]?.toLowerCase();
+  if (m) return m === 'subsequente' ? 'Subsequente' : 'Integrado';
+  try {
+    const saved = localStorage.getItem(MODALIDADE_KEY);
+    if (saved === 'Integrado' || saved === 'Subsequente') return saved;
+  } catch {
+    /* sem armazenamento */
+  }
+  return 'Integrado';
+}
+
+type Sessions = Record<Modalidade, Session | null>;
+const loadSessions = (): Sessions => ({
+  Integrado: loadSession(Date.now(), FORMULARIOS.Integrado.slug),
+  Subsequente: loadSession(Date.now(), FORMULARIOS.Subsequente.slug),
+});
 
 type Tab =
   | 'geral'
@@ -89,23 +112,61 @@ const TABS: (NavTab<Tab> & { direcao?: boolean })[] = [
 ];
 
 export default function AdminApp() {
-  const [session, setSession] = useState<Session | null>(() => loadSession());
+  /** Um painel só para as duas modalidades: cada uma tem a sua planilha e a sua sessão. */
+  const [modalidade, setModalidade] = useState<Modalidade>(() => initialModalidade());
+  const [sessions, setSessions] = useState<Sessions>(loadSessions);
+  const cfg = useMemo(() => configFor(modalidade), [modalidade]);
+  const url = cfg.appsScriptUrl;
+  const session = sessions[modalidade];
+  /** Sessão de qualquer uma das duas: com ela, o painel já aparece (e pede o login da outra). */
+  const anySession = session ?? sessions.Integrado ?? sessions.Subsequente;
   const [data, setData] = useState<PanelData | null>(null);
   const [error, setError] = useState('');
-  const [loading, setLoading] = useState(() => !!loadSession());
+  const [loading, setLoading] = useState(() => !!session);
   const [tab, setTab] = useState<Tab>('geral');
   const [open, setOpen] = useState<string | null>(null);
   const [more, setMore] = useState(false);
   /** Ano ou semestre escolhido no painel ('' = o mais novo). */
   const [periodo, setPeriodo] = useState('');
 
+  /** Sai das duas planilhas. */
   const logout = useCallback((message = '') => {
-    clearSession();
+    for (const m of MODALIDADES) clearSession(FORMULARIOS[m].slug);
     setMore(false);
-    setSession(null);
+    setSessions({ Integrado: null, Subsequente: null });
     setData(null);
     setError(message);
   }, []);
+
+  /** A sessão desta planilha acabou: só ela pede login de novo. */
+  const expire = useCallback(
+    (message: string) => {
+      clearSession(cfg.slug);
+      setSessions((all) => ({ ...all, [modalidade]: null }));
+      setData(null);
+      setLoading(false);
+      setError(message);
+    },
+    [cfg.slug, modalidade],
+  );
+
+  const pickModalidade = (m: Modalidade) => {
+    if (m === modalidade) return;
+    try {
+      localStorage.setItem(MODALIDADE_KEY, m);
+    } catch {
+      /* sem armazenamento */
+    }
+    // A aba Formulário pode ter entrado na outra planilha: relê as sessões guardadas.
+    const all = loadSessions();
+    setSessions(all);
+    setModalidade(m);
+    setData(null);
+    setPeriodo('');
+    setOpen(null);
+    setError('');
+    setLoading(!!all[m]);
+  };
 
   /** Aplica a resposta do pedido "painel". */
   const applyPanel = useCallback(
@@ -114,42 +175,53 @@ export default function AdminApp() {
       if (r.status === 'ok') {
         setData(r as unknown as PanelData);
         setError('');
-      } else if (r.status === 'sessao_expirada') logout(replyMessage(r));
+      } else if (r.status === 'sessao_expirada') expire(replyMessage(r));
       else setError(replyMessage(r));
     },
-    [logout],
+    [expire],
   );
 
   const load = useCallback(
     async (s: Session) => {
       setLoading(true);
-      applyPanel(await api('painel', periodo ? { periodo } : {}, s.sessao));
+      applyPanel(await api('painel', periodo ? { periodo } : {}, s.sessao, fetch, url));
     },
-    [applyPanel, periodo],
+    [applyPanel, periodo, url],
   );
 
   // Sem sessão guardada, o login vem primeiro: acorda o script enquanto a pessoa digita a senha.
   useEffect(() => {
-    if (!loadSession()) void warmUp(CONFIG.appsScriptUrl);
+    if (anySession) return;
+    for (const m of MODALIDADES) {
+      if (FORMULARIOS[m].appsScriptUrl) void warmUp(FORMULARIOS[m].appsScriptUrl);
+    }
+    // Só na primeira vez: depois do login não precisa mais.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
     if (!session) return;
     let alive = true;
-    void api('painel', periodo ? { periodo } : {}, session.sessao).then((r) => {
+    void api('painel', periodo ? { periodo } : {}, session.sessao, fetch, url).then((r) => {
       if (alive) applyPanel(r);
     });
     return () => {
       alive = false;
     };
-  }, [session, applyPanel, periodo]);
+  }, [session, applyPanel, periodo, url]);
 
   const run = useCallback(
     async (action: string, body: object): Promise<ApiReply> => {
       if (!session) return { status: 'sessao_expirada' };
       // As ações valem para a aba do período que está aberto no painel.
-      const r = await api(action, { periodo: data?.periodo_aba, ...body }, session.sessao);
-      if (r.status === 'sessao_expirada') logout(replyMessage(r));
+      const r = await api(
+        action,
+        { periodo: data?.periodo_aba, ...body },
+        session.sessao,
+        fetch,
+        url,
+      );
+      if (r.status === 'sessao_expirada') expire(replyMessage(r));
       else if (r.status === 'ok') {
         // O script devolve o painel já atualizado na própria resposta (uma viagem só). Se vier
         // sem ele (script antigo), pede de novo como antes.
@@ -158,12 +230,12 @@ export default function AdminApp() {
       }
       return r;
     },
-    [session, load, logout, applyPanel, data?.periodo_aba],
+    [session, load, expire, applyPanel, data?.periodo_aba, url],
   );
 
   const recs = useMemo(() => (data ? toRecords(data.cabecalho, data.linhas) : []), [data]);
   const st = useMemo(() => stats(recs), [recs]);
-  const diploma = useMemo(() => withDefaults(data?.diploma, CONFIG.cursos), [data]);
+  const diploma = useMemo(() => withDefaults(data?.diploma, cfg.cursos), [data, cfg]);
   const registros = useMemo(() => {
     const i = data?.cabecalho.indexOf('Registro escolar') ?? -1;
     return i >= 0 ? recs.map((r) => String(r.row[i] ?? '')) : [];
@@ -173,215 +245,267 @@ export default function AdminApp() {
   const current = tabs.some((t) => t.id === tab) ? tab : 'geral';
   // Diploma, ficha e comprovante seguem as perguntas publicadas na aba Formulário.
   const formDados = data?.formulario?.dados;
-  const STEPS = useMemo(() => applyForm(BASE, parseOverride(formDados)), [formDados]);
+  // O formulário de fábrica da modalidade; o editado (aba Formulário) vem da planilha com o painel.
+  const base = useMemo(() => buildSteps(cfg), [cfg]);
+  const STEPS = useMemo(() => applyForm(base, parseOverride(formDados)), [base, formDados]);
   const openRec: Rec | undefined = recs.find((r) => r.protocolo === open);
   const select = (t: Tab) => {
     setTab(t);
     window.scrollTo({ top: 0 });
   };
 
+  const login = (m: Modalidade, s: Session) => {
+    saveSession(s, FORMULARIOS[m].slug);
+    setSessions((all) => ({ ...all, [m]: s }));
+    setError('');
+    if (m === modalidade) setLoading(true);
+  };
+  // No login de entrada, tenta as planilhas ligadas ao site (as duas, normalmente).
+  const ligadas = MODALIDADES.filter((m) => FORMULARIOS[m].appsScriptUrl);
+  const entrada = ligadas.length ? ligadas : [modalidade];
+
   return (
-    <div className={clsx('min-h-dvh', session && 'lg:grid lg:grid-cols-[16rem_minmax(0,1fr)]')}>
-      {session && (
-        <Sidebar
-          tabs={tabs}
-          current={current}
-          onSelect={select}
-          session={session}
-          onLogout={() => logout()}
-        />
-      )}
-      <div className="min-w-0">
-        <TopBar>{!session && <ThemeToggle />}</TopBar>
-        {!session && (
-          <header className="paper-blue hidden text-cream lg:block">
-            <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-8 py-4">
-              <p className="text-xl font-bold tracking-tight">
-                Escola<span aria-hidden="true">+</span>
-                <span className="sr-only">mais</span>{' '}
-                <span className="font-pixel text-2xl uppercase">Painel</span>
-              </p>
-              <ThemeToggle />
-            </div>
-          </header>
+    <PanelConfig.Provider value={cfg}>
+      <div
+        className={clsx('min-h-dvh', anySession && 'lg:grid lg:grid-cols-[16rem_minmax(0,1fr)]')}
+      >
+        {anySession && (
+          <Sidebar
+            tabs={tabs}
+            current={current}
+            onSelect={select}
+            session={anySession}
+            onLogout={() => logout()}
+          />
         )}
-        <main
-          className={clsx(
-            'mx-auto max-w-5xl space-y-5 px-4 py-5 sm:px-8 sm:py-8',
-            session && 'pb-[calc(var(--nav-space)+1.5rem)] lg:pb-10',
-          )}
-        >
-          {!session ? (
-            <>
-              <Notice tone="error">{error}</Notice>
-              <Login
-                onLogin={(s) => {
-                  saveSession(s);
-                  setError('');
-                  setLoading(true);
-                  setSession(s);
-                }}
-              />
-            </>
-          ) : !data ? (
-            <div className="space-y-4">
-              <Notice tone="error">{error}</Notice>
-              <p className="flex items-center gap-2 text-fg-muted" role="status">
-                {loading && <Icon name="refresh" size={18} className="motion-safe:animate-spin" />}
-                {loading ? 'Carregando a planilha…' : ''}
-              </p>
-              {!loading && error && (
-                <button
-                  type="button"
-                  onClick={() => void load(session)}
-                  className="font-semibold text-primary underline underline-offset-4"
-                >
-                  Tentar de novo
-                </button>
-              )}
-            </div>
-          ) : (
-            <>
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h1 className="font-display text-4xl font-extrabold">
-                  {tabs.find((t) => t.id === current)?.label}
-                </h1>
-                <button
-                  type="button"
-                  onClick={() => void load(session)}
-                  disabled={loading}
-                  aria-label={loading ? 'Atualizando' : 'Atualizar'}
-                  className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-xl px-3 font-semibold text-primary hover:bg-muted disabled:opacity-60"
-                >
-                  <Icon
-                    name="refresh"
-                    size={18}
-                    className={clsx(loading && 'motion-safe:animate-spin')}
-                  />
-                  <span className="max-sm:sr-only" aria-hidden="true">
-                    {loading ? 'Atualizando…' : 'Atualizar'}
-                  </span>
-                </button>
+        <div className="min-w-0">
+          <TopBar>{!anySession && <ThemeToggle />}</TopBar>
+          {!anySession && (
+            <header className="paper-blue hidden text-cream lg:block">
+              <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-8 py-4">
+                <p className="text-xl font-bold tracking-tight">
+                  Escola<span aria-hidden="true">+</span>
+                  <span className="sr-only">mais</span>{' '}
+                  <span className="font-pixel text-2xl uppercase">Painel</span>
+                </p>
+                <ThemeToggle />
               </div>
-              <Notice tone="error">{error}</Notice>
-              {(current === 'geral' || current === 'graficos' || current === 'alunos') &&
-                (data.periodos?.length ?? 0) > 1 && (
-                  <PeriodPicker
-                    periodos={data.periodos ?? []}
-                    atual={data.periodo_aba ?? ''}
+            </header>
+          )}
+          <main
+            className={clsx(
+              'mx-auto max-w-5xl space-y-5 px-4 py-5 sm:px-8 sm:py-8',
+              anySession && 'pb-[calc(var(--nav-space)+1.5rem)] lg:pb-10',
+            )}
+          >
+            {anySession && <ModalidadePicker value={modalidade} onPick={pickModalidade} />}
+            {!anySession ? (
+              <>
+                <Notice tone="error">{error}</Notice>
+                <Login
+                  urls={entrada.map((m) => FORMULARIOS[m].appsScriptUrl)}
+                  onLogin={(s, i) => login(entrada[i], s)}
+                />
+              </>
+            ) : !session ? (
+              <div className="space-y-4">
+                <Notice tone="error">{error}</Notice>
+                <p className="mx-auto max-w-sm text-sm text-fg-muted">
+                  O {modalidade} fica na planilha dele, com os usuários de lá. Entre uma vez com o seu
+                  login daquela planilha.
+                </p>
+                <Login
+                  key={modalidade}
+                  url={url}
+                  title={`Entrar no ${modalidade}`}
+                  onLogin={(s) => login(modalidade, s)}
+                />
+              </div>
+            ) : !data ? (
+              <div className="space-y-4">
+                <Notice tone="error">{error}</Notice>
+                <p className="flex items-center gap-2 text-fg-muted" role="status">
+                  {loading && <Icon name="refresh" size={18} className="motion-safe:animate-spin" />}
+                  {loading ? 'Carregando a planilha…' : ''}
+                </p>
+                {!loading && error && (
+                  <button
+                    type="button"
+                    onClick={() => void load(session)}
+                    className="font-semibold text-primary underline underline-offset-4"
+                  >
+                    Tentar de novo
+                  </button>
+                )}
+              </div>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h1 className="font-display text-4xl font-extrabold">
+                    {tabs.find((t) => t.id === current)?.label}
+                  </h1>
+                  <button
+                    type="button"
+                    onClick={() => void load(session)}
                     disabled={loading}
-                    onPick={(p) => {
-                      setLoading(true);
-                      setPeriodo(p === data.periodos?.[0] ? '' : p);
+                    aria-label={loading ? 'Atualizando' : 'Atualizar'}
+                    className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-xl px-3 font-semibold text-primary hover:bg-muted disabled:opacity-60"
+                  >
+                    <Icon
+                      name="refresh"
+                      size={18}
+                      className={clsx(loading && 'motion-safe:animate-spin')}
+                    />
+                    <span className="max-sm:sr-only" aria-hidden="true">
+                      {loading ? 'Atualizando…' : 'Atualizar'}
+                    </span>
+                  </button>
+                </div>
+                <Notice tone="error">{error}</Notice>
+                {(current === 'geral' || current === 'graficos' || current === 'alunos') &&
+                  (data.periodos?.length ?? 0) > 1 && (
+                    <PeriodPicker
+                      periodos={data.periodos ?? []}
+                      atual={data.periodo_aba ?? ''}
+                      disabled={loading}
+                      onPick={(p) => {
+                        setLoading(true);
+                        setPeriodo(p === data.periodos?.[0] ? '' : p);
+                      }}
+                    />
+                  )}
+                {current === 'graficos' && (
+                  <Charts
+                    header={data.cabecalho}
+                    recs={recs}
+                    locais={data.locais ?? {}}
+                    comparativo={data.comparativo ?? []}
+                    periodo={data.periodo_aba ?? ''}
+                  />
+                )}
+                {current === 'geral' && (
+                  <Overview stats={st} recs={recs} onOpen={(r) => setOpen(r.protocolo)} />
+                )}
+                {current === 'alunos' && (
+                  <Students
+                    recs={recs}
+                    header={data.cabecalho}
+                    onOpen={(r) => setOpen(r.protocolo)}
+                    onDiploma={async (r) => {
+                      const fill = fillFromSaved(STEPS, data.cabecalho, r.row, r.cpf, diploma);
+                      // Falta algo (ex.: SISTEC)? A ficha abre mostrando o quê.
+                      if (fill.missing.length) return setOpen(r.protocolo);
+                      try {
+                        await downloadDiploma(fill, fill.values.nome || r.nome);
+                      } catch (e) {
+                        setError(
+                          e instanceof Error ? e.message : 'Não foi possível gerar o diploma.',
+                        );
+                      }
                     }}
                   />
                 )}
-              {current === 'graficos' && (
-                <Charts
-                  header={data.cabecalho}
-                  recs={recs}
-                  locais={data.locais ?? {}}
-                  comparativo={data.comparativo ?? []}
-                  periodo={data.periodo_aba ?? ''}
-                />
-              )}
-              {current === 'geral' && (
-                <Overview stats={st} recs={recs} onOpen={(r) => setOpen(r.protocolo)} />
-              )}
-              {current === 'alunos' && (
-                <Students
-                  recs={recs}
-                  header={data.cabecalho}
-                  onOpen={(r) => setOpen(r.protocolo)}
-                  onDiploma={async (r) => {
-                    const fill = fillFromSaved(STEPS, data.cabecalho, r.row, r.cpf, diploma);
-                    // Falta algo (ex.: SISTEC)? A ficha abre mostrando o quê.
-                    if (fill.missing.length) return setOpen(r.protocolo);
-                    try {
-                      await downloadDiploma(fill, fill.values.nome || r.nome);
-                    } catch (e) {
-                      setError(
-                        e instanceof Error ? e.message : 'Não foi possível gerar o diploma.',
-                      );
-                    }
-                  }}
-                />
-              )}
-              {current === 'periodo' && (
-                <div className="space-y-6">
-                  <EnrollmentYear atual={data.periodo_matricula ?? ''} run={run} />
-                  {direcao && (
-                    <>
-                      <Period
-                        key={`${data.periodo.inicio}|${data.periodo.fim}`}
-                        periodo={data.periodo}
-                        hoje={data.hoje}
-                        run={run}
-                      />
-                      <NextSteps key={data.proximos ?? ''} texto={data.proximos ?? ''} run={run} />
-                    </>
-                  )}
-                </div>
-              )}
-              {current === 'formulario' && session && (
-                <FormTab
-                  session={session}
-                  onExpired={() => logout('Sua sessão acabou. Entre de novo.')}
-                  onPublished={(r) => {
-                    if (r.painel && typeof r.painel === 'object') applyPanel(r.painel as ApiReply);
-                  }}
-                />
-              )}
-              {current === 'excecoes' && (
-                <Exceptions list={data.excecoes ?? []} hoje={data.hoje} run={run} />
-              )}
-              {current === 'aprovados' && <Approved list={data.aprovados ?? []} run={run} />}
-              {current === 'diploma' && (
-                <DiplomaSettings
-                  key={JSON.stringify(data.diploma ?? null)}
-                  cfg={diploma}
-                  run={run}
-                />
-              )}
-              {current === 'usuarios' && <Users list={data.usuarios ?? []} run={run} />}
-            </>
-          )}
-        </main>
+                {current === 'periodo' && (
+                  <div className="space-y-6">
+                    <EnrollmentYear atual={data.periodo_matricula ?? ''} run={run} />
+                    {direcao && (
+                      <>
+                        <Period
+                          key={`${data.periodo.inicio}|${data.periodo.fim}`}
+                          periodo={data.periodo}
+                          hoje={data.hoje}
+                          run={run}
+                        />
+                        <NextSteps key={data.proximos ?? ''} texto={data.proximos ?? ''} run={run} />
+                      </>
+                    )}
+                  </div>
+                )}
+                {current === 'formulario' && session && (
+                  <FormTab
+                    session={session}
+                    onExpired={() => logout('Sua sessão acabou. Entre de novo.')}
+                    onPublished={(r) => {
+                      if (r.painel && typeof r.painel === 'object') applyPanel(r.painel as ApiReply);
+                    }}
+                  />
+                )}
+                {current === 'excecoes' && (
+                  <Exceptions list={data.excecoes ?? []} hoje={data.hoje} run={run} />
+                )}
+                {current === 'aprovados' && <Approved list={data.aprovados ?? []} run={run} />}
+                {current === 'diploma' && (
+                  <DiplomaSettings
+                    key={JSON.stringify(data.diploma ?? null)}
+                    cfg={diploma}
+                    run={run}
+                  />
+                )}
+                {current === 'usuarios' && <Users list={data.usuarios ?? []} run={run} />}
+              </>
+            )}
+          </main>
+        </div>
+
+        {anySession && (
+          <BottomNav
+            tabs={tabs}
+            current={current}
+            onSelect={select}
+            onMore={() => setMore(true)}
+            moreOpen={more}
+          />
+        )}
+        {anySession && more && (
+          <MoreSheet
+            tabs={tabs}
+            current={current}
+            onSelect={select}
+            onClose={() => setMore(false)}
+            session={anySession}
+            onLogout={() => logout()}
+          />
+        )}
+
+        {openRec && data && (
+          <StudentSheet
+            key={openRec.protocolo}
+            rec={openRec}
+            header={data.cabecalho}
+            steps={STEPS}
+            run={run}
+            onClose={() => setOpen(null)}
+            diploma={diploma}
+            registrosUsados={registros}
+            proximos={data.proximos ?? ''}
+          />
+        )}
       </div>
+    </PanelConfig.Provider>
+  );
+}
 
-      {session && (
-        <BottomNav
-          tabs={tabs}
-          current={current}
-          onSelect={select}
-          onMore={() => setMore(true)}
-          moreOpen={more}
-        />
-      )}
-      {session && more && (
-        <MoreSheet
-          tabs={tabs}
-          current={current}
-          onSelect={select}
-          onClose={() => setMore(false)}
-          session={session}
-          onLogout={() => logout()}
-        />
-      )}
-
-      {openRec && data && (
-        <StudentSheet
-          key={openRec.protocolo}
-          rec={openRec}
-          header={data.cabecalho}
-          steps={STEPS}
-          run={run}
-          onClose={() => setOpen(null)}
-          diploma={diploma}
-          registrosUsados={registros}
-          proximos={data.proximos ?? ''}
-        />
-      )}
+/** Integrado ou Subsequente: cada um é uma planilha; o painel todo (e os gráficos) segue a escolha. */
+function ModalidadePicker({ value, onPick }: { value: Modalidade; onPick: (m: Modalidade) => void }) {
+  return (
+    <div role="group" aria-label="Modalidade" className="flex flex-wrap items-center gap-2">
+      <span className="text-sm font-semibold text-fg-muted">Modalidade:</span>
+      {MODALIDADES.map((m) => (
+        <button
+          key={m}
+          type="button"
+          aria-pressed={m === value}
+          onClick={() => onPick(m)}
+          className={clsx(
+            'min-h-11 rounded-xl border-2 px-4 font-semibold transition',
+            m === value
+              ? 'border-primary bg-primary text-on-primary'
+              : 'border-fg/25 hover:border-fg',
+          )}
+        >
+          {m}
+        </button>
+      ))}
     </div>
   );
 }
