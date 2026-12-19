@@ -135,14 +135,35 @@ describe('Apps Script de ponta a ponta (planilha falsa)', () => {
     expect(s2.grid[4][(s2.grid[0] as string[]).indexOf('Lista de aprovados')]).toBe('Sem lista');
   });
 
-  it('mesmo CPF de novo: vale o último envio e o anterior vira Cancelado', () => {
+  it('CPF que já tem matrícula: a conferência e o envio avisam; cancelada, pode enviar de novo', () => {
     const env = loadScript({ matriculas: existing(3), aprovados: APROVADOS });
     expect(env.doPost(envelope())).toMatchObject({ protocolo: 'MAT-2026-0004' });
-    expect(env.doPost(envelope())).toMatchObject({ protocolo: 'MAT-2026-0005' });
     const sheet = env.sheet('2026');
-    expect(sheet.grid[4][2]).toBe('Cancelado');
-    expect(sheet.grid[4][3]).toBe('Substituída por MAT-2026-0005');
-    expect(sheet.grid[5][2]).toBe('Matriculado');
+    const dia = String(sheet.grid[4][0]).slice(0, 10);
+    const aviso = { status: 'ja_enviado', enviadoEm: dia };
+    expect(env.doPost({ action: 'check', token: 't', cpf: CPF, nascimento: '01/01/2001' })).toEqual(
+      aviso,
+    );
+    expect(env.doPost(envelope())).toEqual(aviso);
+    expect(sheet.grid.length).toBe(5); // nada gravado
+    // A coordenação cancela: o aluno pode mandar de novo.
+    sheet.grid[4][2] = 'Cancelado';
+    expect(env.doPost({ action: 'check', token: 't', cpf: CPF, nascimento: '15/03/2010' })).toEqual(
+      { status: 'ok' },
+    );
+    expect(env.doPost(envelope())).toMatchObject({ status: 'ok', protocolo: 'MAT-2026-0005' });
+  });
+
+  it('nova tentativa do mesmo envio devolve o mesmo protocolo, sem gravar de novo', () => {
+    const env = loadScript({ matriculas: existing(3), aprovados: APROVADOS });
+    const first = env.doPost(envelope({ envio: 'abc12345-xyz' }));
+    expect(first).toMatchObject({ status: 'ok', protocolo: 'MAT-2026-0004' });
+    expect(env.doPost(envelope({ envio: 'abc12345-xyz' }))).toEqual(first);
+    expect(env.sheet('2026').grid.length).toBe(5);
+    // Outro clique em Enviar (outro código) com o mesmo CPF: aviso.
+    expect(env.doPost(envelope({ envio: 'outro-envio-1' }))).toMatchObject({
+      status: 'ja_enviado',
+    });
   });
 
   it('comprovante: a direção salva os próximos passos e o envio devolve o texto e a hora', () => {

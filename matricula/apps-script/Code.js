@@ -14,8 +14,9 @@
  *
  * Travas: só dentro do período (uma exceção libera um aluno fora dele); envios em rajada são
  * recusados. A lista de aprovados não bloqueia: serve de checklist na coluna "Lista de
- * aprovados" (Sim, Não, Sim com curso diferente ou Sem lista). Se o mesmo CPF enviar de novo,
- * vale o último envio e os anteriores viram "Cancelado".
+ * aprovados" (Sim, Não, Sim com curso diferente ou Sem lista). Um CPF com matrícula que ainda
+ * vale no período (não "Cancelado") não envia de novo: o formulário avisa e manda falar com a
+ * coordenação, que cancela a matrícula se precisar.
  * Toda matrícula entra como "Matriculado"; a coordenação pode marcar "Pendente" (com motivo)
  * ou "Cancelado" pelo painel (/admin) ou direto na planilha.
  *
@@ -662,6 +663,12 @@ function doPost(e) {
     if (data.action === 'check') return json(check_(data));
     // Tudo o que só lê fica fora da fila (conferências, distância); na fila, só a gravação da
     // linha, para muitos alunos ao mesmo tempo não esperarem uns pelos outros.
+    // O site tenta de novo sozinho quando a resposta se perde: se o envio já gravou, devolve o
+    // mesmo protocolo em vez de dizer que o CPF já tem matrícula.
+    var key = envioKey_(data);
+    var cache = CacheService.getScriptCache();
+    var again = key && cache.get(key);
+    if (again) return json(JSON.parse(again));
     var made = ensureSheets_();
     data._distancia = distanceForData_(made, data);
     var prep = prepareSave_(made, data);
@@ -669,13 +676,15 @@ function doPost(e) {
     var saved = writeRow_(prep, data);
     afterSave_(made, prep, data, saved);
     // Para o comprovante: data e hora do envio e os próximos passos que a escola escreveu.
-    return json({
+    var reply = {
       status: 'ok',
       protocolo: saved.protocolo,
       enviadoEm: saved.enviadoEm,
       proximos: readNextSteps_(made.config),
       periodo: prep.periodo,
-    });
+    };
+    if (key) cache.put(key, JSON.stringify(reply), 21600);
+    return json(reply);
   } catch (err) {
     return json({ status: 'erro', message: 'Falha ao gravar na planilha.' });
   }
@@ -721,19 +730,67 @@ function check_(data) {
   var made = ensureSheets_();
   var g = gate_(made, data.cpf, data.nascimento);
   if (g.result) return g.result;
+  var dup = activeSubmission_(made, periodOf_(made, data.periodo), data.cpf);
+  if (dup) return { status: 'ja_enviado', enviadoEm: dup.enviadoEm };
   return { status: 'ok' };
+}
+
+/** Ano ou semestre da matrícula: o escolhido no painel manda; o do site só vale com a Config vazia. */
+function periodOf_(made, raw) {
+  var year = new Date().getFullYear();
+  return currentPeriod_(made.config) || periodFor(raw, year) || made.periods[0] || String(year);
+}
+
+/**
+ * Matrícula desse CPF que ainda vale (não "Cancelado") na aba do período, ou null. Lê o
+ * cabeçalho e a coluna do CPF; Status e data só das linhas do mesmo CPF.
+ */
+function activeSubmission_(made, periodo, cpf) {
+  var sheet = periodSheet_(made, periodo, false);
+  if (!sheet) return null;
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) return null;
+  var header = sheet.getRange(1, 1, 1, Math.max(sheet.getLastColumn(), 1)).getValues()[0];
+  var ic = header.indexOf('CPF do aluno');
+  var is = header.indexOf('Status');
+  var ie = header.indexOf('Enviado em');
+  if (ic < 0) return null;
+  var target = normCpf(cpf);
+  var cpfs = sheet.getRange(2, ic + 1, lastRow - 1, 1).getValues();
+  for (var i = cpfs.length - 1; i >= 0; i--) {
+    if (normCpf(cpfs[i][0]) !== target) continue;
+    var line = i + 2;
+    if (is >= 0 && String(sheet.getRange(line, is + 1).getValue()).trim() === 'Cancelado') continue;
+    var at = ie >= 0 ? sheet.getRange(line, ie + 1).getValue() : '';
+    return { enviadoEm: sentDate_(at) };
+  }
+  return null;
+}
+
+/** Só a data ("12/01/2027") do "Enviado em", que pode estar como texto ou como data. */
+function sentDate_(v) {
+  if (v instanceof Date) return Utilities.formatDate(v, TZ, 'dd/MM/yyyy');
+  var m = /\d{2}\/\d{2}\/\d{4}/.exec(String(v || ''));
+  return m ? m[0] : '';
+}
+
+/** Código do envio (o site manda um por clique em Enviar): repetição do mesmo envio, mesma resposta. */
+function envioKey_(data) {
+  var id = String(data.envio || '');
+  return /^[A-Za-z0-9-]{8,64}$/.test(id) ? 'ENVIO:' + id : '';
 }
 
 /** Antes da fila: período, aba, travas (período e exceção) e lista de aprovados. */
 function prepareSave_(made, data) {
-  // O ano escolhido no painel manda; o que o site mandou só vale se a Config estiver em branco.
-  var periodo =
-    currentPeriod_(made.config) || periodFor(data.periodo, new Date().getFullYear()) || made.periods[0] || String(new Date().getFullYear());
+  var periodo = periodOf_(made, data.periodo);
   var ia = data.columns.indexOf(YEAR_COLUMN);
   if (ia >= 0) data.row[ia] = periodo;
   var nascimento = columnValue(data, 'Data de nascimento');
   var g = gate_(made, data.cpf, nascimento);
   if (g.result) return { result: g.result };
+  // CPF que já tem matrícula valendo no período: só a coordenação cancela para enviar de novo.
+  var dup = activeSubmission_(made, periodo, data.cpf);
+  if (dup) return { result: { status: 'ja_enviado', enviadoEm: dup.enviadoEm } };
   var lista = approvalCheck(
     readApprovedSheet_(made.approved),
     data.cpf,
@@ -775,9 +832,9 @@ function reserveLine_(sheet) {
   return last + 1;
 }
 
-/** Depois da fila: cancela envios anteriores do mesmo CPF e marca a exceção como usada. */
+/** Depois da fila: cancela envio simultâneo do mesmo CPF e marca a exceção como usada. */
 function afterSave_(made, prep, data, saved) {
-  // Mesmo CPF enviou de novo: vale o último envio e os anteriores viram Cancelado.
+  // Dois envios do mesmo CPF ao mesmo tempo (passaram juntos pela conferência): vale o último.
   cancelPrevious_(saved.sheet, saved.header, data.cpf, saved.line, saved.protocolo);
   if (prep.exception) {
     // A exceção vale uma vez só.
