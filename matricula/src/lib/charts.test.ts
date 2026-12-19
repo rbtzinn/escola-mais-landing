@@ -105,6 +105,9 @@ describe('filtros dos gráficos', () => {
     expect(prot({ distancia: 'Sem informação' })).toEqual(['MAT-3']);
     expect(prot({ distancia: 'Até 2 km' })).toEqual(['MAT-1']);
     expect(prot({ idade: '16' })).toEqual(['MAT-1']);
+    expect(prot({ status: 'Cancelado' })).toEqual(['MAT-4']);
+    expect(prot({ busca: 'mat-2' })).toEqual(['MAT-2']);
+    expect(prot({ busca: 'MAT', status: 'Matriculado', cidade: 'Recife' })).toEqual(['MAT-3']);
   });
 
   it('o gráfico filtrado mostra todas as barras dele (seguindo só os outros filtros)', () => {

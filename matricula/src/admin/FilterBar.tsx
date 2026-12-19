@@ -6,12 +6,17 @@ export function FilterBar({
   filters,
   shown,
   total,
+  canceladas,
   onRemove,
   onClear,
 }: {
   filters: Filters;
+  /** Ativas (sem as canceladas) que batem com os filtros, como nos gráficos. */
   shown: number;
+  /** Ativas no período. */
   total: number;
+  /** Canceladas que batem com os filtros (aparecem só na lista). */
+  canceladas: number;
   onRemove: (dim: Dim) => void;
   onClear: () => void;
 }) {
@@ -26,7 +31,14 @@ export function FilterBar({
       <p className="mr-1 font-semibold">
         <Icon name="search" size={16} className="mr-1.5 inline align-[-2px]" />
         Mostrando <span className="tabular-nums">{shown}</span> de{' '}
-        <span className="tabular-nums">{total}</span> {total === 1 ? 'matrícula' : 'matrículas'}
+        <span className="tabular-nums">{total}</span>{' '}
+        {total === 1 ? 'matrícula ativa' : 'matrículas ativas'}
+        {canceladas > 0 && (
+          <span className="font-normal text-fg-muted">
+            {' '}
+            · mais {canceladas} {canceladas === 1 ? 'cancelada' : 'canceladas'}
+          </span>
+        )}
       </p>
       <ul className="flex flex-wrap gap-2">
         {on.map((d) => (

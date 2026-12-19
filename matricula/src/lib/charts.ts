@@ -1,4 +1,4 @@
-import type { Rec } from './adminData';
+import { courseKey, filterRecords, type Rec } from './adminData';
 import { normalizeText } from './text';
 
 /**
@@ -119,6 +119,9 @@ export interface Charts {
 
 /** Gráficos que filtram o painel ao clicar (e o nome deles no endereço: ?bairro=...). */
 export const DIMS = [
+  'busca',
+  'curso',
+  'status',
   'cidade',
   'bairro',
   'distancia',
@@ -133,6 +136,9 @@ export type Dim = (typeof DIMS)[number];
 export type Filters = Partial<Record<Dim, string>>;
 
 export const DIM_LABEL: Record<Dim, string> = {
+  busca: 'Busca',
+  curso: 'Curso',
+  status: 'Status',
   cidade: 'Cidade',
   bairro: 'Bairro',
   distancia: 'Distância',
@@ -152,14 +158,20 @@ const colOf = (header: string[], name: string) => {
   return (r: Rec) => (i >= 0 ? String(r.row[i] ?? '').trim() : '');
 };
 
-/** Em que barra de cada gráfico o aluno cai (o mesmo nome que a barra mostra). */
-function buckets(header: string[], today: Date): Record<Dim, (r: Rec) => string> {
+/**
+ * Em que barra de cada gráfico o aluno cai (o mesmo nome que a barra mostra). "busca" não é
+ * barra: é o texto digitado (nome, CPF ou protocolo, como na aba Matrículas).
+ */
+export function buckets(header: string[], today = new Date()): Record<Dim, (r: Rec) => string> {
   const col = (name: string) => colOf(header, name);
   const bairro = col('Bairro');
   const cidade = col('Cidade (Endereço)');
   const dist = col(DIST_COLUMN);
   const nasc = col('Data de nascimento');
   return {
+    busca: (r) => r.nome,
+    curso: courseKey,
+    status: (r) => r.status,
     cidade,
     bairro: (r) => (bairro(r) && cidade(r) ? `${bairro(r)} · ${cidade(r)}` : ''),
     distancia: (r) => bandLabel(parseKm(dist(r)), FAIXAS),
@@ -178,13 +190,16 @@ export function filterRecs(
   filters: Filters,
   today = new Date(),
 ): Rec[] {
-  const on = DIMS.filter((d) => filters[d]);
-  if (!on.length) return recs;
+  const on = DIMS.filter((d) => d !== 'busca' && filters[d]);
+  const found = filters.busca
+    ? filterRecords(recs, { busca: filters.busca, curso: '', status: '' })
+    : recs;
+  if (!on.length) return found;
   const b = buckets(header, today);
-  return recs.filter((r) => on.every((d) => b[d](r) === filters[d]));
+  return found.filter((r) => on.every((d) => b[d](r) === filters[d]));
 }
 
-const FIELD: Record<Dim, keyof Charts> = {
+const FIELD: Partial<Record<Dim, keyof Charts>> = {
   cidade: 'cidades',
   bairro: 'bairros',
   distancia: 'distancia',
@@ -210,10 +225,11 @@ export function filteredCharts(
   const out = charts(header, filterRecs(header, recs, filters, today), locais, today);
   const totais: Partial<Record<Dim, number>> = {};
   for (const d of DIMS) {
-    if (!filters[d]) continue;
+    const field = FIELD[d];
+    if (!filters[d] || !field) continue;
     const rest = { ...filters, [d]: undefined };
     const c = charts(header, filterRecs(header, recs, rest, today), locais, today);
-    Object.assign(out, { [FIELD[d]]: c[FIELD[d]] });
+    Object.assign(out, { [field]: c[field] });
     totais[d] = c.total;
   }
   return { ...out, totais };
