@@ -4,6 +4,8 @@ import { onlyDigits } from './cpf';
 export type Blocked =
   | { status: 'fora_do_periodo'; inicio: string; fim: string }
   | { status: 'muitas_tentativas' }
+  /** Esse CPF já tem matrícula valendo no período (só a coordenação cancela). */
+  | { status: 'ja_enviado'; enviadoEm: string }
   | { status: 'sem_configuracao' }
   | { status: 'erro'; message: string };
 
@@ -72,6 +74,8 @@ function blocked(data: Reply | null): Blocked {
       return { status: data.status };
     case 'fora_do_periodo':
       return { status: 'fora_do_periodo', inicio: data.inicio ?? '', fim: data.fim ?? '' };
+    case 'ja_enviado':
+      return { status: 'ja_enviado', enviadoEm: data.enviadoEm ?? '' };
     default:
       return { status: 'erro', message: data.message ?? 'Resposta inesperada da planilha.' };
   }
@@ -179,9 +183,10 @@ export async function submitMatricula(
   onRetry?: () => void,
 ): Promise<SubmitResult> {
   if (!url) return { status: 'sem_configuracao' };
-  const body = { ...payload, cpf: onlyDigits(payload.cpf) };
+  // O código do envio é o mesmo nas novas tentativas: se uma delas já gravou, a planilha devolve
+  // o mesmo protocolo (e não o aviso de CPF que já tem matrícula).
+  const body = { ...payload, cpf: onlyDigits(payload.cpf), envio: newEnvioId() };
   // Planilha congestionada (muitos alunos ao mesmo tempo) ou rede instável: tenta de novo sozinho.
-  // Se o envio anterior chegou a gravar, o novo vale e o anterior vira Cancelado (mesmo CPF).
   const data = await postRetrying(url, body, fetcher, waits, onRetry);
   if (data?.status === 'ok' && data.protocolo)
     return {
@@ -194,6 +199,12 @@ export async function submitMatricula(
   return blocked(data);
 }
 
+/** Código único de um clique em Enviar. */
+function newEnvioId(): string {
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
 /** Mensagem para o aluno. */
 export function blockedMessage(r: Blocked): string {
   switch (r.status) {
@@ -203,6 +214,8 @@ export function blockedMessage(r: Blocked): string {
         : r.inicio
           ? `As matrículas abrem em ${r.inicio}.`
           : 'As matrículas estão encerradas. Procure a secretaria.';
+    case 'ja_enviado':
+      return `Você já mandou a matrícula com esse CPF${r.enviadoEm ? ` (em ${r.enviadoEm})` : ''}. Se não foi você, ou se mandou algo errado, fale com a coordenação: ela cancela a matrícula e você pode enviar de novo.`;
     case 'muitas_tentativas':
       return 'Muitas tentativas agora. Espere alguns minutos e tente de novo.';
     case 'sem_configuracao':

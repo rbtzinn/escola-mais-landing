@@ -52,7 +52,7 @@ Passo a passo (uns 10 minutos), feito na conta Google que vai ser **dona** das p
 - **Limites:** mais de 300 pedidos por minuto no total (umas 150 matrículas, porque cada uma faz a conferência e o envio) são recusados por um minuto; o aluno vê "Muitas tentativas" e as respostas continuam salvas no aparelho.
 - **Status:** toda matrícula entra como **Matriculado**; **Pendente** fica amarelo e **Cancelado** fica cinza (sai do resumo e libera o CPF). Dá para mudar pelo painel ou direto na planilha; o **Resumo por curso** se atualiza sozinho.
 - Confere de novo o CPF e o formato do envio (quem chama o script direto não passa pelo formulário).
-- **CPF repetido:** vale o último envio. As matrículas anteriores do mesmo CPF viram **Cancelado** ("Substituída por MAT-…").
+- **CPF repetido:** se o CPF já tem matrícula no período atual que não está **Cancelado**, o formulário avisa logo depois do CPF ("Você já mandou a matrícula com esse CPF (em dd/mm/aaaa). Se não foi você, ou se mandou algo errado, fale com a coordenação") e não deixa enviar de novo. A coordenação confere e, se for o caso, muda o status para **Cancelado** no painel; aí o aluno pode mandar de novo. Uma nova tentativa automática do mesmo envio (resposta perdida na rede) recebe o mesmo protocolo, sem aviso.
 - Impede que uma resposta vire fórmula (texto que começa com `=`, `+`, `-` ou `@`).
 - Grava uma linha por aluno, com data e hora, protocolo (`MAT-2026-0001`) e CPF só com números. Tudo é gravado como texto, para não perder zeros à esquerda.
 - Se o formulário ganhar perguntas novas, as colunas novas entram no fim, sem bagunçar as antigas.

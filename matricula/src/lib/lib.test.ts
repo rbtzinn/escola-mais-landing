@@ -308,6 +308,12 @@ describe('planilha, rascunho e envio', () => {
       .mockImplementationOnce(() => json({ status: 'ok', protocolo: 'MAT-2027-0007' }));
     const r = await submitMatricula('https://x', payload, busy as unknown as typeof fetch, [0, 0]);
     expect(r).toMatchObject({ status: 'ok', protocolo: 'MAT-2027-0007' });
+    // Todas as tentativas levam o mesmo código do envio (a planilha reconhece a repetição).
+    const ids = busy.mock.calls.map(
+      (c) => JSON.parse((c as unknown as [string, RequestInit])[1].body as string).envio,
+    );
+    expect(ids[0]).toMatch(/^[A-Za-z0-9-]{8,64}$/);
+    expect(new Set(ids).size).toBe(1);
     expect(busy).toHaveBeenCalledTimes(2);
     // Recusa de verdade (ex.: fora do período) não repete.
     const fora = vi.fn(() => json({ status: 'fora_do_periodo', inicio: '', fim: '' }));
@@ -366,6 +372,12 @@ describe('planilha, rascunho e envio', () => {
       'As matrículas estão fechadas. O período é de 01/02/2027 a 10/02/2027.',
     );
     expect(await checkInicio('', input)).toEqual({ status: 'sem_configuracao' });
+    const dup = vi.fn(() => json({ status: 'ja_enviado', enviadoEm: '12/01/2027' }));
+    const d = await checkInicio('https://x', input, dup as unknown as typeof fetch);
+    expect(d).toEqual({ status: 'ja_enviado', enviadoEm: '12/01/2027' });
+    expect(d.status !== 'ok' && blockedMessage(d)).toMatch(
+      /já mandou a matrícula com esse CPF \(em 12\/01\/2027\)\. Se não foi você.*coordenação/,
+    );
   });
 });
 
