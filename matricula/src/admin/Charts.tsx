@@ -1,6 +1,14 @@
 import clsx from 'clsx';
 import type { Rec } from '@/lib/adminData';
-import { charts, compareYears, FAIXAS, type Bar, type Point } from '@/lib/charts';
+import {
+  compareYears,
+  FAIXAS,
+  filteredCharts,
+  type Bar,
+  type Dim,
+  type Filters,
+  type Point,
+} from '@/lib/charts';
 import { Columns, Donut, GroupedColumns, HBars } from './ChartKit';
 import { Card } from './ui';
 
@@ -8,7 +16,10 @@ const km = (n: number) => n.toLocaleString('pt-BR', { maximumFractionDigits: 1 }
 
 type Kind = 'donut' | 'columns' | 'hbars';
 
-/** Um gráfico num cartão: pizza, colunas ou barras com eixo. */
+/** Clicar numa barra: liga, troca ou (na mesma barra) tira o filtro daquele gráfico. */
+export type OnFilter = (dim: Dim, value: string | undefined) => void;
+
+/** Um gráfico num cartão: pizza, colunas ou barras com eixo. Clicar numa barra filtra o painel. */
 function ChartCard({
   title,
   bars,
@@ -16,6 +27,9 @@ function ChartCard({
   kind,
   fill,
   note,
+  dim,
+  filters,
+  onFilter,
 }: {
   title: string;
   bars: Bar[];
@@ -23,14 +37,24 @@ function ChartCard({
   kind: Kind;
   fill?: string;
   note?: string;
+  dim: Dim;
+  filters: Filters;
+  onFilter: OnFilter;
 }) {
   if (!bars.some((b) => b.n > 0)) return null;
+  const selected = filters[dim];
+  const pick = {
+    selected,
+    onPick: (label: string) => onFilter(dim, label === selected ? undefined : label),
+  };
   return (
     <Card title={title}>
       {note && <p className="-mt-1 mb-3 text-sm text-fg-muted">{note}</p>}
-      {kind === 'donut' && <Donut bars={bars} total={total} title={title} />}
-      {kind === 'columns' && <Columns bars={bars} total={total} title={title} fill={fill} />}
-      {kind === 'hbars' && <HBars bars={bars} total={total} title={title} fill={fill} />}
+      {kind === 'donut' && <Donut bars={bars} total={total} title={title} {...pick} />}
+      {kind === 'columns' && (
+        <Columns bars={bars} total={total} title={title} fill={fill} {...pick} />
+      )}
+      {kind === 'hbars' && <HBars bars={bars} total={total} title={title} fill={fill} {...pick} />}
     </Card>
   );
 }
@@ -153,14 +177,22 @@ export function Charts({
   locais,
   comparativo,
   periodo,
+  filters,
+  onFilter,
 }: {
   header: string[];
+  /** Todas as matrículas do período (o filtro é aplicado aqui, gráfico por gráfico). */
   recs: Rec[];
   locais: Record<string, [number, number]>;
   comparativo: unknown[][];
   periodo: string;
+  filters: Filters;
+  onFilter: OnFilter;
 }) {
-  const c = charts(header, recs, locais);
+  const c = filteredCharts(header, recs, filters, locais);
+  const f = { filters, onFilter };
+  const tot = (d: Dim) => c.totais[d] ?? c.total;
+  const filtrando = Object.values(filters).some(Boolean);
   const escola = locais.escola;
   const semDistancia = c.distancia.find((b) => b.label === 'Sem informação')?.n ?? 0;
   return (
@@ -168,23 +200,38 @@ export function Charts({
       {c.total === 0 ? (
         <Card>
           <p className="text-fg-muted">
-            Nenhuma matrícula ativa{periodo ? ` em ${periodo}` : ''} ainda.
+            {filtrando
+              ? 'Nenhuma matrícula ativa com esses filtros.'
+              : `Nenhuma matrícula ativa${periodo ? ` em ${periodo}` : ''} ainda.`}
           </p>
         </Card>
       ) : (
         <>
+          <p className="text-sm text-fg-muted">
+            Clique numa barra ou fatia para filtrar o painel todo (gráficos, visão geral e
+            matrículas). Clique de novo para tirar.
+          </p>
           <section aria-labelledby="g-onde" className="space-y-4">
             <h2 id="g-onde" className="font-display text-3xl font-extrabold">
               Onde moram
             </h2>
             <div className="grid gap-6 lg:grid-cols-2">
-              <ChartCard title="Por cidade" bars={c.cidades} total={c.total} kind="hbars" />
+              <ChartCard
+                title="Por cidade"
+                bars={c.cidades}
+                total={tot('cidade')}
+                kind="hbars"
+                dim="cidade"
+                {...f}
+              />
               <ChartCard
                 title="Por bairro"
                 bars={c.bairros}
-                total={c.total}
+                total={tot('bairro')}
                 kind="hbars"
                 fill="var(--chart-2)"
+                dim="bairro"
+                {...f}
               />
             </div>
           </section>
@@ -202,9 +249,11 @@ export function Charts({
                 )}
                 <Columns
                   bars={c.distancia}
-                  total={c.total}
+                  total={tot('distancia')}
                   title="Faixas de distância"
                   fill="var(--chart-3)"
+                  selected={filters.distancia}
+                  onPick={(l) => onFilter('distancia', l === filters.distancia ? undefined : l)}
                 />
                 {semDistancia > 0 && (
                   <p className="mt-3 text-sm text-fg-muted">
@@ -230,28 +279,53 @@ export function Charts({
               <ChartCard
                 title="Idade"
                 bars={c.idade}
-                total={c.total}
+                total={tot('idade')}
                 kind="columns"
                 note="Idade hoje."
+                dim="idade"
+                {...f}
               />
-              <ChartCard title="Sexo" bars={c.sexo} total={c.total} kind="donut" />
-              <ChartCard title="Cor ou raça" bars={c.cor} total={c.total} kind="donut" />
+              <ChartCard
+                title="Sexo"
+                bars={c.sexo}
+                total={tot('sexo')}
+                kind="donut"
+                dim="sexo"
+                {...f}
+              />
+              <ChartCard
+                title="Cor ou raça"
+                bars={c.cor}
+                total={tot('cor')}
+                kind="donut"
+                dim="cor"
+                {...f}
+              />
               <ChartCard
                 title="Onde fez o ensino médio"
                 bars={c.escola}
-                total={c.total}
+                total={tot('escola')}
                 kind="donut"
+                dim="escola"
+                {...f}
               />
               <ChartCard
                 title="Renda da família"
                 bars={c.renda}
-                total={c.total}
+                total={tot('renda')}
                 kind="hbars"
                 fill="var(--chart-3)"
+                dim="renda"
+                {...f}
               />
             </div>
           </section>
         </>
+      )}
+      {filtrando && comparativo.length > 0 && (
+        <p className="text-sm text-fg-muted">
+          "Comparar anos" mostra todos os alunos, sem os filtros.
+        </p>
       )}
       <CompareYears rows={comparativo} />
     </div>

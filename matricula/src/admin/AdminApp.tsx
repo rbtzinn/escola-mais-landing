@@ -29,12 +29,21 @@ import { Students } from './Students';
 import type { PanelData } from './types';
 import { BottomNav, MoreSheet, Sidebar, TopBar, type NavTab } from './Shell';
 import { Charts } from './Charts';
+import { FilterBar } from './FilterBar';
+import { filterRecs, type Filters } from '@/lib/charts';
 import { Notice, ThemeToggle } from './ui';
 import { Users } from './Users';
 import { FormTab } from './form/FormTab';
 import { applyForm, parseOverride } from '@/lib/formEdit';
 import { PanelConfig } from './panelConfig';
-import { adminPath, parseAdminPath, type AdminRoute, type Tab } from './routes';
+import {
+  adminPath,
+  filterQuery,
+  parseAdminPath,
+  parseFilters,
+  type AdminRoute,
+  type Tab,
+} from './routes';
 
 const MODALIDADES: Modalidade[] = ['Integrado', 'Subsequente'];
 const MODALIDADE_KEY = 'admin:modalidade';
@@ -117,16 +126,26 @@ export default function AdminApp() {
   /** Aba e formulário abertos vêm do endereço (/admin/graficos, /admin/formularios/...). */
   const [route, setRoute] = useState<AdminRoute>(() => parseAdminPath(window.location.pathname));
   const tab = route.tab;
+  /** Filtros dos gráficos (?bairro=...&sexo=...): valem para gráficos, visão geral e matrículas. */
+  const [filtros, setFiltros] = useState<Filters>(() => parseFilters(window.location.search));
   useEffect(() => {
-    const onPop = () => setRoute(parseAdminPath(window.location.pathname));
+    const onPop = () => {
+      setRoute(parseAdminPath(window.location.pathname));
+      setFiltros(parseFilters(window.location.search));
+    };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
-  const go = useCallback((next: AdminRoute) => {
-    const url = adminPath(next, window.location.pathname);
-    if (url !== window.location.pathname) window.history.pushState(null, '', url);
+  /** Vai para a aba (e troca os filtros, se vierem); sem filtros novos, mantém os do endereço. */
+  const go = useCallback((next: AdminRoute, f?: Filters) => {
+    const keep = f ?? parseFilters(window.location.search);
+    const url = adminPath(next, window.location.pathname) + filterQuery(keep);
+    if (url !== window.location.pathname + window.location.search)
+      window.history.pushState(null, '', url);
     setRoute(next);
+    setFiltros(keep);
   }, []);
+  const setFilter = (f: Filters) => go(route, f);
   const [open, setOpen] = useState<string | null>(null);
   const [more, setMore] = useState(false);
   /** Ano ou semestre escolhido no painel ('' = o mais novo). */
@@ -237,7 +256,11 @@ export default function AdminApp() {
   );
 
   const recs = useMemo(() => (data ? toRecords(data.cabecalho, data.linhas) : []), [data]);
-  const st = useMemo(() => stats(recs), [recs]);
+  const shown = useMemo(
+    () => (data ? filterRecs(data.cabecalho, recs, filtros) : []),
+    [data, recs, filtros],
+  );
+  const st = useMemo(() => stats(shown), [shown]);
   const diploma = useMemo(() => withDefaults(data?.diploma, cfg.cursos), [data, cfg]);
   const registros = useMemo(() => {
     const i = data?.cabecalho.indexOf('Registro escolar') ?? -1;
@@ -379,6 +402,15 @@ export default function AdminApp() {
                       }}
                     />
                   )}
+                {(current === 'geral' || current === 'graficos' || current === 'alunos') && (
+                  <FilterBar
+                    filters={filtros}
+                    shown={shown.length}
+                    total={recs.length}
+                    onRemove={(d) => setFilter({ ...filtros, [d]: undefined })}
+                    onClear={() => setFilter({})}
+                  />
+                )}
                 {current === 'graficos' && (
                   <Charts
                     header={data.cabecalho}
@@ -386,14 +418,16 @@ export default function AdminApp() {
                     locais={data.locais ?? {}}
                     comparativo={data.comparativo ?? []}
                     periodo={data.periodo_aba ?? ''}
+                    filters={filtros}
+                    onFilter={(d, v) => setFilter({ ...filtros, [d]: v })}
                   />
                 )}
                 {current === 'geral' && (
-                  <Overview stats={st} recs={recs} onOpen={(r) => setOpen(r.protocolo)} />
+                  <Overview stats={st} recs={shown} onOpen={(r) => setOpen(r.protocolo)} />
                 )}
                 {current === 'alunos' && (
                   <Students
-                    recs={recs}
+                    recs={shown}
                     header={data.cabecalho}
                     onOpen={(r) => setOpen(r.protocolo)}
                     onDiploma={async (r) => {

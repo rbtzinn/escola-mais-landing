@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { toRecords } from './adminData';
-import { ageAtToday, charts, compareYears, countBars, parseKm, placeKey } from './charts';
+import {
+  ageAtToday,
+  charts,
+  compareYears,
+  countBars,
+  filteredCharts,
+  filterRecs,
+  parseKm,
+  placeKey,
+} from './charts';
 
 const header = [
   'Protocolo',
@@ -82,5 +91,34 @@ describe('gráficos do painel', () => {
         total: 15,
       },
     ]);
+  });
+});
+
+describe('filtros dos gráficos', () => {
+  it('filtra pelas barras dos gráficos e soma os filtros', () => {
+    const prot = (f: Parameters<typeof filterRecs>[2]) =>
+      filterRecs(header, recs, f, TODAY).map((r) => r.protocolo);
+    expect(prot({})).toEqual(['MAT-1', 'MAT-2', 'MAT-3', 'MAT-4']);
+    expect(prot({ cidade: 'Olinda' })).toEqual(['MAT-1', 'MAT-2']);
+    expect(prot({ bairro: 'Boa Vista · Recife' })).toEqual(['MAT-3', 'MAT-4']);
+    expect(prot({ sexo: 'Feminino', cidade: 'Olinda' })).toEqual(['MAT-1']);
+    expect(prot({ distancia: 'Sem informação' })).toEqual(['MAT-3']);
+    expect(prot({ distancia: 'Até 2 km' })).toEqual(['MAT-1']);
+    expect(prot({ idade: '16' })).toEqual(['MAT-1']);
+  });
+
+  it('o gráfico filtrado mostra todas as barras dele (seguindo só os outros filtros)', () => {
+    const c = filteredCharts(header, recs, { sexo: 'Feminino', cidade: 'Olinda' }, {}, TODAY);
+    expect(c.total).toBe(1);
+    // Sexo segue só a cidade: Olinda tem 1 feminino e 1 masculino.
+    expect(c.sexo).toEqual([
+      { label: 'Feminino', n: 1 },
+      { label: 'Masculino', n: 1 },
+    ]);
+    expect(c.totais).toEqual({ cidade: 2, sexo: 2 });
+    // Cidade segue só o sexo (ativas: MAT-1 Olinda e MAT-3 Recife).
+    expect(c.cidades.map((b) => b.label).sort()).toEqual(['Olinda', 'Recife']);
+    // Os demais seguem os dois filtros.
+    expect(c.bairros).toEqual([{ label: 'Rio Doce · Olinda', n: 1 }]);
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { adminPath, parseAdminPath } from './routes';
+import { adminPath, filterQuery, parseAdminPath, parseFilters } from './routes';
 
 describe('rotas do painel', () => {
   it('lê a aba e o formulário do endereço', () => {
@@ -21,5 +21,18 @@ describe('rotas do painel', () => {
     expect(adminPath({ tab: 'graficos', form: null }, '/integrado/admin/x')).toBe(
       '/integrado/admin/graficos',
     );
+  });
+});
+
+describe('filtros no endereço', () => {
+  it('lê e escreve só os gráficos conhecidos', () => {
+    expect(parseFilters('?bairro=Rio+Doce+%C2%B7+Olinda&sexo=Feminino&x=1')).toEqual({
+      bairro: 'Rio Doce · Olinda',
+      sexo: 'Feminino',
+    });
+    expect(parseFilters('')).toEqual({});
+    const q = filterQuery({ sexo: 'Feminino', bairro: 'Rio Doce · Olinda', cor: undefined });
+    expect(parseFilters(q)).toEqual({ bairro: 'Rio Doce · Olinda', sexo: 'Feminino' });
+    expect(filterQuery({})).toBe('');
   });
 });

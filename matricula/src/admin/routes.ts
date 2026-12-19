@@ -1,4 +1,5 @@
 import type { Modalidade } from '@/config';
+import { DIMS, type Filters } from '@/lib/charts';
 
 /** Abas do painel; cada uma tem o seu endereço dentro de /admin. */
 export type Tab =
@@ -61,4 +62,22 @@ export function adminPath(route: AdminRoute, current = '/admin'): string {
   const parts = [base(current), TAB_PATH[route.tab]];
   if (route.tab === 'formulario' && route.form) parts.push(FORM_PATH[route.form]);
   return parts.filter(Boolean).join('/');
+}
+
+/** Filtros dos gráficos no endereço: ?bairro=Rio+Doce+·+Olinda&sexo=Feminino. */
+export function parseFilters(search: string): Filters {
+  const q = new URLSearchParams(search);
+  const out: Filters = {};
+  for (const d of DIMS) {
+    const v = q.get(d)?.trim();
+    if (v) out[d] = v;
+  }
+  return out;
+}
+
+export function filterQuery(filters: Filters): string {
+  const q = new URLSearchParams();
+  for (const d of DIMS) if (filters[d]) q.set(d, filters[d]);
+  const s = q.toString();
+  return s ? `?${s}` : '';
 }
