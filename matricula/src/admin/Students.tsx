@@ -34,6 +34,8 @@ export function Students({
   const list = filterRecords(recs, { busca, curso, status });
   // A lista mostra as canceladas (histórico), mas elas não entram no total de matriculados.
   const canceladas = list.filter((r) => r.status === 'Cancelado').length;
+  // A planilha baixada serve para montar as turmas: só quem está Matriculado.
+  const matriculados = list.filter((r) => r.status === 'Matriculado');
 
   return (
     <div className="space-y-4">
@@ -81,18 +83,19 @@ export function Students({
         <Button
           variant="ghost"
           icon="download"
-          disabled={list.length === 0}
+          disabled={matriculados.length === 0}
+          title="Só os alunos com status Matriculado (sem pendentes e cancelados), para montar as turmas"
           onClick={() =>
             download(
-              'matriculas.csv',
+              'matriculados.csv',
               toCsv(
                 header,
-                list.map((r) => r.row),
+                matriculados.map((r) => r.row),
               ),
             )
           }
         >
-          Baixar planilha (CSV)
+          Baixar matriculados (CSV)
         </Button>
       </div>
 

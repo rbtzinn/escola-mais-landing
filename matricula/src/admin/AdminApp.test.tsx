@@ -203,6 +203,10 @@ describe('painel administrativo', () => {
     await user.click(screen.getByRole('button', { name: /^Ana Souza/ }));
     const ficha = screen.getByRole('region', { name: 'Ana Souza' });
     await user.click(within(ficha).getByRole('radio', { name: 'Cancelado' }));
+    // Cancelar pede o motivo.
+    await user.click(within(ficha).getByRole('button', { name: 'Salvar status' }));
+    expect(within(ficha).getByText('Escreva o motivo do cancelamento.')).toBeInTheDocument();
+    await user.type(within(ficha).getByLabelText('Motivo do cancelamento'), 'Documentação errada');
     await user.click(within(ficha).getByRole('button', { name: 'Salvar status' }));
     await waitFor(() =>
       expect(screen.getAllByText('Cancelado', { selector: 'span' }).length).toBeGreaterThan(0),

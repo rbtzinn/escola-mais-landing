@@ -17,8 +17,10 @@
  * aprovados" (Sim, Não, Sim com curso diferente ou Sem lista). Um CPF com matrícula que ainda
  * vale no período (não "Cancelado") não envia de novo: o formulário avisa e manda falar com a
  * coordenação, que cancela a matrícula se precisar.
- * Toda matrícula entra como "Matriculado"; a coordenação pode marcar "Pendente" (com motivo)
- * ou "Cancelado" pelo painel (/admin) ou direto na planilha.
+ * Toda matrícula entra como "Matriculado"; a coordenação pode marcar "Pendente" ou "Cancelado"
+ * (os dois com motivo) pelo painel (/admin). Cancelada, a linha sai da aba do ano e vai para a aba
+ * "Cancelados" (com a coluna "Período"), para a aba do ano ficar limpa para montar as turmas;
+ * voltando para Matriculado ou Pendente, a linha volta para a aba do ano com o mesmo protocolo.
  *
  * Diploma: a secretaria preenche SISTEC, registro, folha e livro na ficha do aluno (painel) e a
  * direção configura o resto na aba "Diploma" do painel (fica guardado na aba "Diploma").
@@ -135,6 +137,9 @@ var USERS_NAME = 'Usuários';
 var DIPLOMA_NAME = 'Diploma';
 /** Aba escondida com as versões do formulário editadas no painel (a última é a que vale). */
 var FORM_NAME = 'Formulário';
+/** Matrículas canceladas de todos os períodos (a coluna "Período" diz de qual aba vieram). */
+var CANCEL_NAME = 'Cancelados';
+var CANCEL_PERIOD = 'Período';
 var FORM_COLUMNS = ['Versão', 'Publicado em', 'Por', 'O que mudou', 'Formulário (não edite)'];
 /** Uma célula do Sheets guarda até 50 mil caracteres. */
 var MAX_FORM_JSON = 45000;
@@ -585,6 +590,7 @@ function canDo(papel, action) {
 function statusError(status, observacao) {
   if (STATUS.indexOf(status) < 0) return 'Status inválido.';
   if (status === 'Pendente' && !String(observacao || '').trim()) return 'Escreva o motivo da pendência.';
+  if (status === 'Cancelado' && !String(observacao || '').trim()) return 'Escreva o motivo do cancelamento.';
   if (String(observacao || '').length > 500) return 'Motivo muito longo.';
   return null;
 }
@@ -809,10 +815,13 @@ function prepareSave_(made, data) {
 function writeRow_(prep, data) {
   var sheet = periodSheet_(prep.made, prep.periodo, true);
   var header = ensureHeader_(sheet, data.columns, data.ids);
-  var line = withLock_(function () {
-    return reserveLine_(sheet);
+  var res = withLock_(function () {
+    // O protocolo antes da linha: o contador de linhas é a base do protocolo (abas antigas).
+    var n = nextProtocol_(sheet);
+    return { line: reserveLine_(sheet), n: n };
   });
-  var protocolo = makeProtocol(prep.periodo, line - 1);
+  var line = res.line;
+  var protocolo = makeProtocol(prep.periodo, res.n);
   var enviadoEm = stamp_();
   var row = buildRow(header, data, protocolo, enviadoEm, prep.lista, data._distancia);
   sheet.getRange(line, 1, 1, row.length).setNumberFormat('@').setValues([row]);
@@ -824,6 +833,25 @@ function writeRow_(prep, data) {
  * reservadas, mesmo que ainda não gravadas) e a última linha da planilha (alguém pode ter
  * acrescentado linhas à mão). Chamar dentro da fila.
  */
+/**
+ * Número do próximo protocolo da aba. Contador próprio (e não o número da linha): linhas
+ * canceladas saem da aba, e o protocolo nunca pode repetir. Chamar dentro da fila.
+ */
+function nextProtocol_(sheet) {
+  var key = 'PROTOCOLO:' + sheet.getName();
+  var props = props_();
+  var n = protocolBase_(sheet, props) + 1;
+  props.setProperty(key, String(n));
+  return n;
+}
+
+/** Último protocolo usado: o contador, ou (antes dele existir) as linhas já reservadas. */
+function protocolBase_(sheet, props) {
+  var saved = Number(props.getProperty('PROTOCOLO:' + sheet.getName())) || 0;
+  var lines = Math.max(Number(props.getProperty('LINHA:' + sheet.getName())) || 0, sheet.getLastRow(), 1);
+  return Math.max(saved, lines - 1);
+}
+
 function reserveLine_(sheet) {
   var key = 'LINHA:' + sheet.getName();
   var props = props_();
@@ -1037,10 +1065,12 @@ function cancelPrevious_(sheet, header, cpf, newRow, protocolo) {
   if (lastRow < 2 || ic < 0) return;
   // Lê só a coluna do CPF (e a do Status das linhas do mesmo CPF), não a planilha inteira.
   var cpfs = sheet.getRange(2, ic + 1, lastRow - 1, 1).getValues();
+  var moved = 0;
   cpfs.forEach(function (r, i) {
     var line = i + 2;
     if (line === newRow || normCpf(r[0]) !== normCpf(cpf)) return;
     if (is >= 0 && String(sheet.getRange(line, is + 1).getValue()).trim() === 'Cancelado') return;
+    moved++;
     setCells_(sheet, header, line, {
       Status: 'Cancelado',
       'Observação': 'Substituída por ' + protocolo,
@@ -1048,6 +1078,149 @@ function cancelPrevious_(sheet, header, cpf, newRow, protocolo) {
       'Alterado em': stamp_(),
     });
   });
+  if (moved) moveCancelledOut_(ensureSheets_(), sheet);
+}
+
+/* ---------- Aba Cancelados ---------- */
+
+/** A aba Cancelados, criada (com o cabeçalho) na primeira vez. */
+function cancelSheet_(made) {
+  var sh = made.byName[CANCEL_NAME];
+  if (!sh) {
+    sh = made.ss.insertSheet(CANCEL_NAME);
+    made.byName[CANCEL_NAME] = sh;
+  }
+  if (sh.getLastRow() === 0) {
+    sh.getRange(1, 1, 1, 1).setValues([[CANCEL_PERIOD]]);
+    styleHeader_(sh, 1);
+  }
+  return sh;
+}
+
+function headerOf_(sheet) {
+  return sheet.getLastRow() > 0 ? sheet.getRange(1, 1, 1, Math.max(sheet.getLastColumn(), 1)).getValues()[0] : [];
+}
+
+/** Acrescenta ao cabeçalho as colunas que faltam; devolve o cabeçalho novo. */
+function widenHeader_(sheet, header, names) {
+  var add = names.filter(function (n) {
+    return n !== '' && header.indexOf(n) < 0;
+  });
+  if (!add.length) return header;
+  var out = header.concat(add);
+  sheet.getRange(1, header.length + 1, 1, add.length).setValues([add]);
+  styleHeader_(sheet, out.length);
+  return out;
+}
+
+/** Linha (valores) arrumada na ordem de outro cabeçalho, pelo nome das colunas. */
+function remap_(fromHeader, row, toHeader) {
+  return toHeader.map(function (name) {
+    var i = fromHeader.indexOf(name);
+    return i >= 0 ? row[i] : '';
+  });
+}
+
+/**
+ * Move para a aba Cancelados todas as linhas "Cancelado" da aba do período (de baixo para cima,
+ * para os números das linhas não mudarem no meio). Na fila: mexe nas linhas da aba.
+ */
+function moveCancelledOut_(made, sheet) {
+  return withLock_(function () {
+    var lastRow = sheet.getLastRow();
+    if (lastRow < 2) return 0;
+    var header = headerOf_(sheet);
+    var is = header.indexOf('Status');
+    if (is < 0) return 0;
+    var values = sheet.getRange(2, 1, lastRow - 1, header.length).getValues();
+    var lines = [];
+    values.forEach(function (r, i) {
+      if (String(r[is]).trim() === 'Cancelado') lines.push(i);
+    });
+    if (!lines.length) return 0;
+    var props = props_();
+    // Fixa o contador de protocolo antes de apagar linhas (sem ele, o número viria da linha).
+    props.setProperty('PROTOCOLO:' + sheet.getName(), String(protocolBase_(sheet, props)));
+    var dest = cancelSheet_(made);
+    var dh = widenHeader_(dest, headerOf_(dest), header);
+    var rows = lines.map(function (i) {
+      var withPeriod = [sheet.getName()].concat(values[i]);
+      return remap_([CANCEL_PERIOD].concat(header), withPeriod, dh);
+    });
+    dest
+      .getRange(dest.getLastRow() + 1, 1, rows.length, dh.length)
+      .setNumberFormat('@')
+      .setValues(rows.map(function (r) {
+        return r.map(function (v) {
+          return v instanceof Date ? Utilities.formatDate(v, TZ, 'dd/MM/yyyy') : v;
+        });
+      }));
+    for (var k = lines.length - 1; k >= 0; k--) sheet.deleteRow(lines[k] + 2);
+    // A próxima matrícula entra logo depois da última linha, sem buraco.
+    var key = 'LINHA:' + sheet.getName();
+    props.setProperty(key, String(Math.max(1, (Number(props.getProperty(key)) || lastRow) - lines.length)));
+    return lines.length;
+  });
+}
+
+/**
+ * Volta uma matrícula da aba Cancelados para o fim da aba do período (mesmo protocolo), com os
+ * valores novos de status. Devolve false se não achou.
+ */
+function moveBackFromCancelled_(made, periodo, protocolo, values) {
+  var dest = periodSheet_(made, periodo, false);
+  var src = made.byName[CANCEL_NAME];
+  if (!dest || !src || src.getLastRow() < 2) return false;
+  return withLock_(function () {
+    var sh = headerOf_(src);
+    var ip = sh.indexOf('Protocolo');
+    var iper = sh.indexOf(CANCEL_PERIOD);
+    var rows = src.getRange(2, 1, src.getLastRow() - 1, sh.length).getDisplayValues();
+    for (var i = 0; i < rows.length; i++) {
+      if (String(rows[i][ip]).trim() !== String(protocolo) || String(rows[i][iper]).trim() !== periodo) continue;
+      var names = sh.filter(function (n) {
+        return n !== CANCEL_PERIOD;
+      });
+      var dh = widenHeader_(dest, headerOf_(dest), names);
+      var row = remap_(sh, rows[i], dh);
+      Object.keys(values).forEach(function (k) {
+        var c = dh.indexOf(k);
+        if (c >= 0) row[c] = safeCell(values[k]);
+      });
+      var line = reserveLine_(dest);
+      dest.getRange(line, 1, 1, row.length).setNumberFormat('@').setValues([row]);
+      src.deleteRow(i + 2);
+      return true;
+    }
+    return false;
+  });
+}
+
+/** Matrículas canceladas de um período, na ordem do cabeçalho da aba do período (para o painel). */
+function cancelledRows_(made, periodo, header) {
+  var src = made.byName[CANCEL_NAME];
+  if (!src || src.getLastRow() < 2) return [];
+  var sh = headerOf_(src);
+  var iper = sh.indexOf(CANCEL_PERIOD);
+  return src
+    .getRange(2, 1, src.getLastRow() - 1, sh.length)
+    .getDisplayValues()
+    .filter(function (r) {
+      return String(r[iper]).trim() === periodo;
+    })
+    .map(function (r) {
+      return remap_(sh, r, header);
+    });
+}
+
+/** Uma vez só: leva para a aba Cancelados as matrículas que já estavam canceladas nas abas dos anos. */
+function migrateCancelled_(made) {
+  var props = props_();
+  if (props.getProperty('CANCELADOS_V1')) return;
+  made.periods.forEach(function (p) {
+    moveCancelledOut_(made, made.byName[p]);
+  });
+  props.setProperty('CANCELADOS_V1', stamp_());
 }
 
 function setCells_(sheet, header, line, values) {
@@ -1173,6 +1346,7 @@ function login_(data) {
 
 /** Tudo o que o painel mostra, de uma vez (textos como aparecem na planilha). */
 function painel_(made, session, pedido) {
+  migrateCancelled_(made);
   // O período pedido pelo painel; sem pedido (ou se não existe), o mais novo.
   var periodo = made.byName[pedido] && isPeriod(pedido) ? pedido : made.periods[0] || '';
   var sheet = periodo ? made.byName[periodo] : null;
@@ -1190,7 +1364,8 @@ function painel_(made, session, pedido) {
     // Coordenadas dos bairros já buscados (aba Locais), para o mapa do painel.
     locais: locaisList_(made),
     cabecalho: values[0],
-    linhas: values.slice(1),
+    // As canceladas ficam na aba Cancelados; o painel mostra as do período junto (histórico).
+    linhas: values.slice(1).concat(periodo && values[0].length > 1 ? cancelledRows_(made, periodo, values[0]) : []),
     periodo: { inicio: formatKey(period.start), fim: formatKey(period.end) },
     periodo_matricula: currentPeriod_(made.config),
     // O formulário editado no painel (diploma, ficha e comprovante seguem as mesmas perguntas).
@@ -1228,33 +1403,52 @@ function painel_(made, session, pedido) {
 function setStatus_(made, session, data) {
   var err = statusError(data.status, data.observacao);
   if (err) return { status: 'erro', message: err };
-  var sheet = isPeriod(data.periodo) ? made.byName[data.periodo] : made.byName[made.periods[0]];
+  var periodo = isPeriod(data.periodo) && made.byName[data.periodo] ? data.periodo : made.periods[0];
+  var sheet = periodo ? made.byName[periodo] : null;
   if (!sheet) return { status: 'erro', message: 'Matrícula não encontrada.' };
+  var values = {
+    Status: data.status,
+    'Observação': String(data.observacao || '').trim(),
+    'Alterado por': session.nome,
+    'Alterado em': stamp_(),
+  };
   var header = ensureHeader_(sheet, []);
   var ip = header.indexOf('Protocolo');
   var lastRow = sheet.getLastRow();
-  if (lastRow < 2) return { status: 'erro', message: 'Matrícula não encontrada.' };
-  var protocols = sheet.getRange(2, ip + 1, lastRow - 1, 1).getDisplayValues();
+  var protocols = lastRow >= 2 ? sheet.getRange(2, ip + 1, lastRow - 1, 1).getDisplayValues() : [];
   for (var i = 0; i < protocols.length; i++) {
     if (String(protocols[i][0]).trim() !== String(data.protocolo)) continue;
-    var line = i + 2;
-    if (data.status === 'Matriculado' || data.status === 'Pendente') {
-      // Reativar: não pode haver outra matrícula ativa com o mesmo CPF.
-      var cpf = sheet.getRange(line, header.indexOf('CPF do aluno') + 1).getDisplayValue();
-      var current = sheet.getRange(line, header.indexOf('Status') + 1).getDisplayValue();
-      if (current === 'Cancelado' && findActiveCpf_(sheet, cpf))
-        return { status: 'erro', message: 'Esse CPF já tem outra matrícula ativa.' };
-    }
-    setCells_(sheet, header, line, {
-      Status: data.status,
-      'Observação': String(data.observacao || '').trim(),
-      'Alterado por': session.nome,
-      'Alterado em': stamp_(),
-    });
+    setCells_(sheet, header, i + 2, values);
+    // Cancelada: sai da aba do ano e vai para a aba Cancelados.
+    if (data.status === 'Cancelado') moveCancelledOut_(made, sheet);
     writeSummary_(made);
     return { status: 'ok' };
   }
-  return { status: 'erro', message: 'Matrícula não encontrada.' };
+  // Não está na aba do ano: está na aba Cancelados.
+  if (data.status === 'Cancelado') return { status: 'erro', message: 'Matrícula não encontrada.' };
+  var cpf = cancelledCpf_(made, periodo, data.protocolo);
+  if (cpf === null) return { status: 'erro', message: 'Matrícula não encontrada.' };
+  // Reativar: não pode haver outra matrícula ativa com o mesmo CPF.
+  if (findActiveCpf_(sheet, cpf)) return { status: 'erro', message: 'Esse CPF já tem outra matrícula ativa.' };
+  if (!moveBackFromCancelled_(made, periodo, data.protocolo, values))
+    return { status: 'erro', message: 'Matrícula não encontrada.' };
+  writeSummary_(made);
+  return { status: 'ok' };
+}
+
+/** CPF de uma matrícula da aba Cancelados (ou null se não está lá). */
+function cancelledCpf_(made, periodo, protocolo) {
+  var src = made.byName[CANCEL_NAME];
+  if (!src || src.getLastRow() < 2) return null;
+  var sh = headerOf_(src);
+  var rows = src.getRange(2, 1, src.getLastRow() - 1, sh.length).getDisplayValues();
+  for (var i = 0; i < rows.length; i++)
+    if (
+      String(rows[i][sh.indexOf('Protocolo')]).trim() === String(protocolo) &&
+      String(rows[i][sh.indexOf(CANCEL_PERIOD)]).trim() === periodo
+    )
+      return rows[i][sh.indexOf('CPF do aluno')];
+  return null;
 }
 
 /** SISTEC, registro, folha, livro, conclusão e frequências de uma matrícula (ficha no painel). */
