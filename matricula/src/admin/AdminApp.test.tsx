@@ -54,6 +54,7 @@ const panel = (papel: 'direcao' | 'coordenacao') => ({
 
 let api: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
+  window.history.replaceState(null, '', '/admin');
   localStorage.clear();
   api = vi.spyOn(adminApi, 'api');
 });
