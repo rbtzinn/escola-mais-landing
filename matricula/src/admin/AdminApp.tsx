@@ -34,6 +34,7 @@ import { Users } from './Users';
 import { FormTab } from './form/FormTab';
 import { applyForm, parseOverride } from '@/lib/formEdit';
 import { PanelConfig } from './panelConfig';
+import { adminPath, parseAdminPath, type AdminRoute, type Tab } from './routes';
 
 const MODALIDADES: Modalidade[] = ['Integrado', 'Subsequente'];
 const MODALIDADE_KEY = 'admin:modalidade';
@@ -60,16 +61,6 @@ const loadSessions = (): Sessions => ({
   Subsequente: loadSession(Date.now(), FORMULARIOS.Subsequente.slug),
 });
 
-type Tab =
-  | 'geral'
-  | 'graficos'
-  | 'alunos'
-  | 'periodo'
-  | 'formulario'
-  | 'excecoes'
-  | 'aprovados'
-  | 'diploma'
-  | 'usuarios';
 const TABS: (NavTab<Tab> & { direcao?: boolean })[] = [
   { id: 'geral', label: 'Visão geral', icon: 'chart', bar: true },
   {
@@ -123,7 +114,19 @@ export default function AdminApp() {
   const [data, setData] = useState<PanelData | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(() => !!session);
-  const [tab, setTab] = useState<Tab>('geral');
+  /** Aba e formulário abertos vêm do endereço (/admin/graficos, /admin/formularios/...). */
+  const [route, setRoute] = useState<AdminRoute>(() => parseAdminPath(window.location.pathname));
+  const tab = route.tab;
+  useEffect(() => {
+    const onPop = () => setRoute(parseAdminPath(window.location.pathname));
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+  const go = useCallback((next: AdminRoute) => {
+    const url = adminPath(next, window.location.pathname);
+    if (url !== window.location.pathname) window.history.pushState(null, '', url);
+    setRoute(next);
+  }, []);
   const [open, setOpen] = useState<string | null>(null);
   const [more, setMore] = useState(false);
   /** Ano ou semestre escolhido no painel ('' = o mais novo). */
@@ -250,7 +253,7 @@ export default function AdminApp() {
   const STEPS = useMemo(() => applyForm(base, parseOverride(formDados)), [base, formDados]);
   const openRec: Rec | undefined = recs.find((r) => r.protocolo === open);
   const select = (t: Tab) => {
-    setTab(t);
+    go({ tab: t, form: null });
     window.scrollTo({ top: 0 });
   };
 
@@ -311,8 +314,8 @@ export default function AdminApp() {
               <div className="space-y-4">
                 <Notice tone="error">{error}</Notice>
                 <p className="mx-auto max-w-sm text-sm text-fg-muted">
-                  O {modalidade} fica na planilha dele, com os usuários de lá. Entre uma vez com o seu
-                  login daquela planilha.
+                  O {modalidade} fica na planilha dele, com os usuários de lá. Entre uma vez com o
+                  seu login daquela planilha.
                 </p>
                 <Login
                   key={modalidade}
@@ -325,7 +328,9 @@ export default function AdminApp() {
               <div className="space-y-4">
                 <Notice tone="error">{error}</Notice>
                 <p className="flex items-center gap-2 text-fg-muted" role="status">
-                  {loading && <Icon name="refresh" size={18} className="motion-safe:animate-spin" />}
+                  {loading && (
+                    <Icon name="refresh" size={18} className="motion-safe:animate-spin" />
+                  )}
                   {loading ? 'Carregando a planilha…' : ''}
                 </p>
                 {!loading && error && (
@@ -416,7 +421,11 @@ export default function AdminApp() {
                           hoje={data.hoje}
                           run={run}
                         />
-                        <NextSteps key={data.proximos ?? ''} texto={data.proximos ?? ''} run={run} />
+                        <NextSteps
+                          key={data.proximos ?? ''}
+                          texto={data.proximos ?? ''}
+                          run={run}
+                        />
                       </>
                     )}
                   </div>
@@ -424,9 +433,12 @@ export default function AdminApp() {
                 {current === 'formulario' && session && (
                   <FormTab
                     session={session}
+                    chosen={route.form}
+                    onChoose={(form) => go({ tab: 'formulario', form })}
                     onExpired={() => logout('Sua sessão acabou. Entre de novo.')}
                     onPublished={(r) => {
-                      if (r.painel && typeof r.painel === 'object') applyPanel(r.painel as ApiReply);
+                      if (r.painel && typeof r.painel === 'object')
+                        applyPanel(r.painel as ApiReply);
                     }}
                   />
                 )}
@@ -486,7 +498,13 @@ export default function AdminApp() {
 }
 
 /** Integrado ou Subsequente: cada um é uma planilha; o painel todo (e os gráficos) segue a escolha. */
-function ModalidadePicker({ value, onPick }: { value: Modalidade; onPick: (m: Modalidade) => void }) {
+function ModalidadePicker({
+  value,
+  onPick,
+}: {
+  value: Modalidade;
+  onPick: (m: Modalidade) => void;
+}) {
   return (
     <div role="group" aria-label="Modalidade" className="flex flex-wrap items-center gap-2">
       <span className="text-sm font-semibold text-fg-muted">Modalidade:</span>

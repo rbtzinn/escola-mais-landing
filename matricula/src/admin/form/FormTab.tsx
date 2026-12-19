@@ -23,13 +23,17 @@ export function FormTab({
   session,
   onExpired,
   onPublished,
+  chosen,
+  onChoose: setChosen,
 }: {
   session: Session;
+  /** Formulário aberto (vem do endereço /admin/formularios/formulario...). */
+  chosen: Modalidade | null;
+  onChoose: (m: Modalidade | null) => void;
   onExpired: () => void;
   onPublished: (r: ApiReply) => void;
 }) {
   const CONFIG = usePanelConfig();
-  const [chosen, setChosen] = useState<Modalidade | null>(null);
   const [other, setOther] = useState<Session | null>(() =>
     loadSession(
       Date.now(),
