@@ -32,6 +32,8 @@ export function Students({
   const [status, setStatus] = useState('');
   const cursos = useMemo(() => [...new Set(recs.map(courseKey))].sort(), [recs]);
   const list = filterRecords(recs, { busca, curso, status });
+  // A lista mostra as canceladas (histórico), mas elas não entram no total de matriculados.
+  const canceladas = list.filter((r) => r.status === 'Cancelado').length;
 
   return (
     <div className="space-y-4">
@@ -68,6 +70,13 @@ export function Students({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="font-semibold" role="status">
           {list.length} de {recs.length} matrícula{recs.length === 1 ? '' : 's'}
+          {canceladas > 0 && (
+            <span className="font-normal text-fg-muted">
+              {' '}
+              ({list.length - canceladas} {list.length - canceladas === 1 ? 'ativa' : 'ativas'},{' '}
+              {canceladas} {canceladas === 1 ? 'cancelada' : 'canceladas'})
+            </span>
+          )}
         </p>
         <Button
           variant="ghost"

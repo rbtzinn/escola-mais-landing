@@ -4,12 +4,14 @@ import {
   compareYears,
   FAIXAS,
   filteredCharts,
+  filterRecs,
   type Bar,
   type Dim,
   type Filters,
   type Point,
 } from '@/lib/charts';
 import { Columns, Donut, GroupedColumns, HBars } from './ChartKit';
+import { ChartFilters, ChartTable } from './ChartTable';
 import { Card } from './ui';
 
 const km = (n: number) => n.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
@@ -17,7 +19,7 @@ const km = (n: number) => n.toLocaleString('pt-BR', { maximumFractionDigits: 1 }
 type Kind = 'donut' | 'columns' | 'hbars';
 
 /** Clicar numa barra: liga, troca ou (na mesma barra) tira o filtro daquele gráfico. */
-export type OnFilter = (dim: Dim, value: string | undefined) => void;
+export type OnFilter = (dim: Dim, value: string | undefined, replace?: boolean) => void;
 
 /** Um gráfico num cartão: pizza, colunas ou barras com eixo. Clicar numa barra filtra o painel. */
 function ChartCard({
@@ -179,6 +181,7 @@ export function Charts({
   periodo,
   filters,
   onFilter,
+  onOpen,
 }: {
   header: string[];
   /** Todas as matrículas do período (o filtro é aplicado aqui, gráfico por gráfico). */
@@ -188,6 +191,7 @@ export function Charts({
   periodo: string;
   filters: Filters;
   onFilter: OnFilter;
+  onOpen: (r: Rec) => void;
 }) {
   const c = filteredCharts(header, recs, filters, locais);
   const f = { filters, onFilter };
@@ -197,6 +201,7 @@ export function Charts({
   const semDistancia = c.distancia.find((b) => b.label === 'Sem informação')?.n ?? 0;
   return (
     <div className="space-y-6">
+      <ChartFilters recs={recs} filters={filters} onFilter={onFilter} />
       {c.total === 0 ? (
         <Card>
           <p className="text-fg-muted">
@@ -322,6 +327,13 @@ export function Charts({
           </section>
         </>
       )}
+      <ChartTable
+        header={header}
+        recs={filterRecs(header, recs, filters)}
+        filters={filters}
+        onFilter={onFilter}
+        onOpen={onOpen}
+      />
       {filtrando && comparativo.length > 0 && (
         <p className="text-sm text-fg-muted">
           "Comparar anos" mostra todos os alunos, sem os filtros.

@@ -461,8 +461,23 @@ describe('filtro pelos gráficos', () => {
     expect(screen.getAllByText('Ana Souza').length).toBeGreaterThan(0);
     expect(screen.queryByText('João Ávila')).not.toBeInTheDocument();
 
+    // Tabela dos gráficos: clicar no sexo filtra; a faixa conta só as ativas.
+    await user.click(
+      screen.getByRole('button', { name: 'Tirar filtro Bairro: Rio Doce · Olinda' }),
+    );
+    await user.click(within(nav).getByRole('button', { name: /Gráficos/ }));
+    const tabela = screen.getByRole('region', { name: 'Alunos' });
+    expect(tabela).toHaveTextContent('2 matrículas');
+    await user.click(within(tabela).getAllByRole('button', { name: 'Filtrar Sexo: Masculino' })[0]);
+    expect(new URLSearchParams(window.location.search).get('sexo')).toBe('Masculino');
+    expect(screen.getByRole('region', { name: 'Filtros ativos' })).toHaveTextContent(
+      'Mostrando 1 de 2 matrículas ativas',
+    );
+    expect(within(tabela).queryByText('Ana Souza')).not.toBeInTheDocument();
+    await user.click(within(nav).getByRole('button', { name: 'Matrículas' }));
+
     // Tirar o filtro pela faixa.
-    await user.click(screen.getByRole('button', { name: /Tirar filtro Bairro/ }));
+    await user.click(screen.getByRole('button', { name: /Tirar filtro Sexo/ }));
     expect(window.location.search).toBe('');
     expect(screen.getAllByText('João Ávila').length).toBeGreaterThan(0);
   });

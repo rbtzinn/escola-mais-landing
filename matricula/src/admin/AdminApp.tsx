@@ -137,15 +137,16 @@ export default function AdminApp() {
     return () => window.removeEventListener('popstate', onPop);
   }, []);
   /** Vai para a aba (e troca os filtros, se vierem); sem filtros novos, mantém os do endereço. */
-  const go = useCallback((next: AdminRoute, f?: Filters) => {
+  const go = useCallback((next: AdminRoute, f?: Filters, replace = false) => {
     const keep = f ?? parseFilters(window.location.search);
     const url = adminPath(next, window.location.pathname) + filterQuery(keep);
+    // Digitar na busca troca o endereço sem encher o histórico (o voltar não volta letra a letra).
     if (url !== window.location.pathname + window.location.search)
-      window.history.pushState(null, '', url);
+      window.history[replace ? 'replaceState' : 'pushState'](null, '', url);
     setRoute(next);
     setFiltros(keep);
   }, []);
-  const setFilter = (f: Filters) => go(route, f);
+  const setFilter = (f: Filters, replace = false) => go(route, f, replace);
   const [open, setOpen] = useState<string | null>(null);
   const [more, setMore] = useState(false);
   /** Ano ou semestre escolhido no painel ('' = o mais novo). */
@@ -405,8 +406,9 @@ export default function AdminApp() {
                 {(current === 'geral' || current === 'graficos' || current === 'alunos') && (
                   <FilterBar
                     filters={filtros}
-                    shown={shown.length}
-                    total={recs.length}
+                    shown={shown.filter((r) => r.status !== 'Cancelado').length}
+                    total={recs.filter((r) => r.status !== 'Cancelado').length}
+                    canceladas={shown.filter((r) => r.status === 'Cancelado').length}
                     onRemove={(d) => setFilter({ ...filtros, [d]: undefined })}
                     onClear={() => setFilter({})}
                   />
@@ -419,7 +421,8 @@ export default function AdminApp() {
                     comparativo={data.comparativo ?? []}
                     periodo={data.periodo_aba ?? ''}
                     filters={filtros}
-                    onFilter={(d, v) => setFilter({ ...filtros, [d]: v })}
+                    onFilter={(d, v, replace) => setFilter({ ...filtros, [d]: v }, replace)}
+                    onOpen={(r) => setOpen(r.protocolo)}
                   />
                 )}
                 {current === 'geral' && (
