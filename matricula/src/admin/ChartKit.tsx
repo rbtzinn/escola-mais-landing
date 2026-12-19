@@ -1,4 +1,5 @@
-import type { Bar } from '@/lib/charts';
+import clsx from 'clsx';
+import { isGroupBar, type Bar } from '@/lib/charts';
 
 /**
  * Gráficos do painel, feitos à mão (SVG e CSS, sem biblioteca): pizza (rosca), colunas, barras
@@ -22,8 +23,29 @@ export function niceTicks(max: number, count = 4): number[] {
 const resumo = (bars: Bar[], total: number) =>
   bars.map((b) => `${b.label}: ${b.n} (${pct(b.n, total)}%)`).join('; ');
 
+/** Clicar numa barra filtra o painel; clicar de novo na escolhida tira o filtro. */
+export interface Pickable {
+  /** Barra escolhida (as outras ficam apagadas). */
+  selected?: string;
+  onPick?: (label: string) => void;
+}
+
+const canPick = (b: Bar, onPick?: (l: string) => void) =>
+  !!onPick && b.n > 0 && !isGroupBar(b.label);
+const faded = (b: Bar, selected?: string) => !!selected && selected !== b.label && 'opacity-35';
+const pickLabel = (b: Bar, total: number, selected?: string) =>
+  `${b.label}: ${b.n} (${pct(b.n, total)}%). ${selected === b.label ? 'Tirar filtro' : 'Filtrar o painel'}`;
+const PICK_BTN =
+  'cursor-pointer rounded-lg transition hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary';
+
 /** Pizza em rosca com legenda (cor, nome, número e %). */
-export function Donut({ bars, total, title }: { bars: Bar[]; total: number; title: string }) {
+export function Donut({
+  bars,
+  total,
+  title,
+  selected,
+  onPick,
+}: { bars: Bar[]; total: number; title: string } & Pickable) {
   const shown = bars.filter((b) => b.n > 0);
   const sum = shown.reduce((s, b) => s + b.n, 0) || 1;
   const R = 80;
@@ -56,7 +78,12 @@ export function Donut({ bars, total, title }: { bars: Bar[]; total: number; titl
             key={a.b.label}
             d={a.d}
             style={{ fill: a.fill }}
-            className="stroke-surface"
+            onClick={canPick(a.b, onPick) ? () => onPick!(a.b.label) : undefined}
+            className={clsx(
+              'stroke-surface transition-opacity',
+              canPick(a.b, onPick) && 'cursor-pointer',
+              faded(a.b, selected),
+            )}
             strokeWidth={2}
             fillRule="evenodd"
           >
@@ -74,16 +101,43 @@ export function Donut({ bars, total, title }: { bars: Bar[]; total: number; titl
           {total === 1 ? 'aluno' : 'alunos'}
         </text>
       </svg>
-      <ul className="min-w-0 flex-1 space-y-1.5 text-sm" aria-hidden="true">
-        {shown.map((b, i) => (
-          <li key={b.label} className="flex items-center gap-2">
-            <span className="size-3.5 shrink-0 rounded-sm" style={{ background: color(i) }} />
-            <span className="min-w-0 flex-1 break-words">{b.label}</span>
-            <span className="shrink-0 tabular-nums">
-              <strong>{b.n}</strong> <span className="text-fg-muted">· {pct(b.n, total)}%</span>
-            </span>
-          </li>
-        ))}
+      <ul
+        className="min-w-0 flex-1 space-y-1.5 text-sm"
+        aria-hidden={onPick ? undefined : true}
+        aria-label={onPick ? `${title}: escolha para filtrar` : undefined}
+      >
+        {shown.map((b, i) => {
+          const inner = (
+            <>
+              <span className="size-3.5 shrink-0 rounded-sm" style={{ background: color(i) }} />
+              <span className="min-w-0 flex-1 break-words">{b.label}</span>
+              <span className="shrink-0 tabular-nums">
+                <strong>{b.n}</strong> <span className="text-fg-muted">· {pct(b.n, total)}%</span>
+              </span>
+            </>
+          );
+          return (
+            <li key={b.label} className={clsx('transition-opacity', faded(b, selected))}>
+              {canPick(b, onPick) ? (
+                <button
+                  type="button"
+                  aria-pressed={selected === b.label}
+                  aria-label={pickLabel(b, total, selected)}
+                  onClick={() => onPick!(b.label)}
+                  className={clsx(
+                    PICK_BTN,
+                    '-mx-1.5 flex min-h-8 w-[calc(100%+0.75rem)] items-center gap-2 px-1.5 text-left',
+                    selected === b.label && 'font-bold',
+                  )}
+                >
+                  {inner}
+                </button>
+              ) : (
+                <span className="flex items-center gap-2">{inner}</span>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </div>
   );
@@ -95,18 +149,27 @@ export function Columns({
   total,
   title,
   fill = 'var(--chart-1)',
+  selected,
+  onPick,
 }: {
   bars: Bar[];
   total: number;
   title: string;
   fill?: string;
-}) {
+} & Pickable) {
   const ticks = niceTicks(Math.max(...bars.map((b) => b.n), 1));
   const top = ticks.at(-1)!;
   return (
-    <figure role="img" aria-label={`${title}: ${resumo(bars, total)}`} className="m-0">
-      <div className="flex gap-2 pt-3" aria-hidden="true">
-        <div className="relative h-44 w-6 shrink-0 self-start text-right text-xs text-fg-muted tabular-nums">
+    <figure
+      role={onPick ? undefined : 'img'}
+      aria-label={`${title}: ${resumo(bars, total)}`}
+      className="m-0"
+    >
+      <div className="flex gap-2 pt-3" aria-hidden={onPick ? undefined : true}>
+        <div
+          aria-hidden="true"
+          className="relative h-44 w-6 shrink-0 self-start text-right text-xs text-fg-muted tabular-nums"
+        >
           {ticks.map((t) => (
             <span
               key={t}
@@ -118,7 +181,7 @@ export function Columns({
           ))}
         </div>
         <div className="min-w-0 flex-1">
-          <div className="relative h-44 border-b-2 border-l-2 border-fg/30">
+          <div aria-hidden="true" className="relative h-44 border-b-2 border-l-2 border-fg/30">
             {ticks.slice(1).map((t) => (
               <div
                 key={t}
@@ -130,7 +193,12 @@ export function Columns({
               {bars.map((b) => (
                 <div
                   key={b.label}
-                  className="flex h-full min-w-0 flex-1 flex-col items-center justify-end"
+                  onClick={canPick(b, onPick) ? () => onPick!(b.label) : undefined}
+                  className={clsx(
+                    'flex h-full min-w-0 flex-1 flex-col items-center justify-end transition-opacity',
+                    canPick(b, onPick) && 'cursor-pointer',
+                    faded(b, selected),
+                  )}
                 >
                   <span className="mb-0.5 text-xs font-bold tabular-nums">{b.n}</span>
                   <div
@@ -146,12 +214,37 @@ export function Columns({
             </div>
           </div>
           <div className="flex justify-around gap-1.5 px-1 pt-1.5">
-            {bars.map((b) => (
-              <div key={b.label} className="min-w-0 flex-1 text-center text-xs leading-tight">
-                <span className="block break-words">{b.label}</span>
-                <span className="text-fg-muted tabular-nums">{pct(b.n, total)}%</span>
-              </div>
-            ))}
+            {bars.map((b) =>
+              canPick(b, onPick) ? (
+                <button
+                  key={b.label}
+                  type="button"
+                  aria-pressed={selected === b.label}
+                  aria-label={pickLabel(b, total, selected)}
+                  onClick={() => onPick!(b.label)}
+                  className={clsx(
+                    PICK_BTN,
+                    'min-h-11 min-w-0 flex-1 text-center text-xs leading-tight',
+                    faded(b, selected),
+                    selected === b.label && 'font-bold',
+                  )}
+                >
+                  <span className="block break-words">{b.label}</span>
+                  <span className="text-fg-muted tabular-nums">{pct(b.n, total)}%</span>
+                </button>
+              ) : (
+                <div
+                  key={b.label}
+                  className={clsx(
+                    'min-w-0 flex-1 text-center text-xs leading-tight',
+                    faded(b, selected),
+                  )}
+                >
+                  <span className="block break-words">{b.label}</span>
+                  <span className="text-fg-muted tabular-nums">{pct(b.n, total)}%</span>
+                </div>
+              ),
+            )}
           </div>
         </div>
       </div>
@@ -165,49 +258,86 @@ export function HBars({
   total,
   title,
   fill = 'var(--chart-1)',
+  selected,
+  onPick,
 }: {
   bars: Bar[];
   total: number;
   title: string;
   fill?: string;
-}) {
+} & Pickable) {
   const ticks = niceTicks(Math.max(...bars.map((b) => b.n), 1));
   const top = ticks.at(-1)!;
   return (
-    <figure role="img" aria-label={`${title}: ${resumo(bars, total)}`} className="m-0">
-      <div aria-hidden="true" className="space-y-2">
-        {bars.map((b) => (
-          <div
-            key={b.label}
-            className="grid grid-cols-[minmax(0,8.5rem)_minmax(0,1fr)] items-center gap-2 sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)]"
-          >
-            <span className="text-right text-sm leading-tight break-words">{b.label}</span>
-            <div className="relative h-7">
-              {ticks.slice(1).map((t) => (
-                <div
-                  key={t}
-                  className="absolute inset-y-0 border-l border-dashed border-fg/15"
-                  style={{ left: `${(t / top) * 100}%` }}
-                />
-              ))}
-              <div className="absolute inset-y-0 left-0 border-l-2 border-fg/30" />
-              <div className="relative flex h-full items-center gap-1.5">
-                <div
-                  className="h-full rounded-r-md"
-                  style={{
-                    width: `${(b.n / top) * 100}%`,
-                    background: fill,
-                    minWidth: b.n ? 3 : 0,
-                  }}
-                />
-                <span className="shrink-0 text-xs tabular-nums">
-                  <strong>{b.n}</strong> <span className="text-fg-muted">{pct(b.n, total)}%</span>
+    <figure
+      role={onPick ? undefined : 'img'}
+      aria-label={`${title}: ${resumo(bars, total)}`}
+      className="m-0"
+    >
+      <div aria-hidden={onPick ? undefined : true} className="space-y-2">
+        {bars.map((b) => {
+          const pick = canPick(b, onPick);
+          const row = clsx(
+            'grid w-full grid-cols-[minmax(0,8.5rem)_minmax(0,1fr)] items-center gap-2 text-left transition-opacity sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)]',
+            pick && PICK_BTN,
+            faded(b, selected),
+          );
+          const inner = (
+            <>
+              <span
+                className={clsx(
+                  'text-right text-sm leading-tight break-words',
+                  selected === b.label && 'font-bold',
+                )}
+              >
+                {b.label}
+              </span>
+              <span aria-hidden="true" className="relative block h-7">
+                {ticks.slice(1).map((t) => (
+                  <span
+                    key={t}
+                    className="absolute inset-y-0 border-l border-dashed border-fg/15"
+                    style={{ left: `${(t / top) * 100}%` }}
+                  />
+                ))}
+                <span className="absolute inset-y-0 left-0 border-l-2 border-fg/30" />
+                <span className="relative flex h-full items-center gap-1.5">
+                  <span
+                    className="block h-full rounded-r-md"
+                    style={{
+                      width: `${(b.n / top) * 100}%`,
+                      background: fill,
+                      minWidth: b.n ? 3 : 0,
+                    }}
+                  />
+                  <span className="shrink-0 text-xs tabular-nums">
+                    <strong>{b.n}</strong> <span className="text-fg-muted">{pct(b.n, total)}%</span>
+                  </span>
                 </span>
-              </div>
+              </span>
+            </>
+          );
+          return pick ? (
+            <button
+              key={b.label}
+              type="button"
+              aria-pressed={selected === b.label}
+              aria-label={pickLabel(b, total, selected)}
+              onClick={() => onPick!(b.label)}
+              className={row}
+            >
+              {inner}
+            </button>
+          ) : (
+            <div key={b.label} className={row}>
+              {inner}
             </div>
-          </div>
-        ))}
-        <div className="grid grid-cols-[minmax(0,8.5rem)_minmax(0,1fr)] gap-2 sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)]">
+          );
+        })}
+        <div
+          aria-hidden="true"
+          className="grid grid-cols-[minmax(0,8.5rem)_minmax(0,1fr)] gap-2 sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)]"
+        >
           <span />
           <div className="relative h-4 text-xs text-fg-muted tabular-nums">
             {ticks.map((t) => (

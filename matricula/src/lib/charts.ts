@@ -72,6 +72,13 @@ export function countBars(values: string[], top = Infinity, outros = 'Outros'): 
   return [...all.slice(0, top), { label: outros, n: rest }];
 }
 
+const SEM = 'Sem informação';
+
+/** Nome da faixa de um número ("2 a 5 km"), ou "Sem informação". */
+function bandLabel(v: number | null, faixas: { label: string; max: number }[]): string {
+  return v == null ? SEM : (faixas.find((f) => v <= f.max)?.label ?? SEM);
+}
+
 /** Conta em faixas fixas (na ordem das faixas), mais "Sem informação" se houver. */
 function bands(values: (number | null)[], faixas: { label: string; max: number }[]): Bar[] {
   const out = faixas.map((f) => ({ label: f.label, n: 0 }));
@@ -84,7 +91,7 @@ function bands(values: (number | null)[], faixas: { label: string; max: number }
     const i = faixas.findIndex((f) => v <= f.max);
     out[i].n++;
   }
-  return sem ? [...out, { label: 'Sem informação', n: sem }] : out;
+  return sem ? [...out, { label: SEM, n: sem }] : out;
 }
 
 export interface Point {
@@ -110,6 +117,108 @@ export interface Charts {
   pontos: Point[];
 }
 
+/** Gráficos que filtram o painel ao clicar (e o nome deles no endereço: ?bairro=...). */
+export const DIMS = [
+  'cidade',
+  'bairro',
+  'distancia',
+  'idade',
+  'sexo',
+  'cor',
+  'renda',
+  'escola',
+] as const;
+export type Dim = (typeof DIMS)[number];
+/** Filtros ativos: gráfico → barra escolhida. Vários somam (aluno precisa bater em todos). */
+export type Filters = Partial<Record<Dim, string>>;
+
+export const DIM_LABEL: Record<Dim, string> = {
+  cidade: 'Cidade',
+  bairro: 'Bairro',
+  distancia: 'Distância',
+  idade: 'Idade',
+  sexo: 'Sexo',
+  cor: 'Cor ou raça',
+  renda: 'Renda',
+  escola: 'Ensino médio',
+};
+
+/** Barras que juntam vários valores ("Outros"): não filtram. */
+export const isGroupBar = (label: string) =>
+  label === 'Outros' || label === 'Outras cidades' || label === 'Outros bairros';
+
+const colOf = (header: string[], name: string) => {
+  const i = header.indexOf(name);
+  return (r: Rec) => (i >= 0 ? String(r.row[i] ?? '').trim() : '');
+};
+
+/** Em que barra de cada gráfico o aluno cai (o mesmo nome que a barra mostra). */
+function buckets(header: string[], today: Date): Record<Dim, (r: Rec) => string> {
+  const col = (name: string) => colOf(header, name);
+  const bairro = col('Bairro');
+  const cidade = col('Cidade (Endereço)');
+  const dist = col(DIST_COLUMN);
+  const nasc = col('Data de nascimento');
+  return {
+    cidade,
+    bairro: (r) => (bairro(r) && cidade(r) ? `${bairro(r)} · ${cidade(r)}` : ''),
+    distancia: (r) => bandLabel(parseKm(dist(r)), FAIXAS),
+    idade: (r) => bandLabel(ageAtToday(nasc(r), today), IDADES),
+    sexo: col('Sexo'),
+    cor: col('Cor ou raça'),
+    renda: col('Renda da família por mês'),
+    escola: col('Essa escola era'),
+  };
+}
+
+/** Só as matrículas que batem com todos os filtros. */
+export function filterRecs(
+  header: string[],
+  recs: Rec[],
+  filters: Filters,
+  today = new Date(),
+): Rec[] {
+  const on = DIMS.filter((d) => filters[d]);
+  if (!on.length) return recs;
+  const b = buckets(header, today);
+  return recs.filter((r) => on.every((d) => b[d](r) === filters[d]));
+}
+
+const FIELD: Record<Dim, keyof Charts> = {
+  cidade: 'cidades',
+  bairro: 'bairros',
+  distancia: 'distancia',
+  idade: 'idade',
+  sexo: 'sexo',
+  cor: 'cor',
+  renda: 'renda',
+  escola: 'escola',
+};
+
+/**
+ * Gráficos com filtros: tudo segue os filtros, menos o próprio gráfico filtrado, que segue os
+ * outros filtros (assim dá para ver a barra escolhida entre as demais e trocar de barra).
+ * `totais` traz o total de cada gráfico filtrado (para a porcentagem).
+ */
+export function filteredCharts(
+  header: string[],
+  recs: Rec[],
+  filters: Filters,
+  locais: Record<string, [number, number]> = {},
+  today = new Date(),
+): Charts & { totais: Partial<Record<Dim, number>> } {
+  const out = charts(header, filterRecs(header, recs, filters, today), locais, today);
+  const totais: Partial<Record<Dim, number>> = {};
+  for (const d of DIMS) {
+    if (!filters[d]) continue;
+    const rest = { ...filters, [d]: undefined };
+    const c = charts(header, filterRecs(header, recs, rest, today), locais, today);
+    Object.assign(out, { [FIELD[d]]: c[FIELD[d]] });
+    totais[d] = c.total;
+  }
+  return { ...out, totais };
+}
+
 export function charts(
   header: string[],
   recs: Rec[],
@@ -117,10 +226,8 @@ export function charts(
   today = new Date(),
 ): Charts {
   const ativos = recs.filter((r) => r.status !== 'Cancelado');
-  const col = (name: string) => {
-    const i = header.indexOf(name);
-    return (r: Rec) => (i >= 0 ? String(r.row[i] ?? '').trim() : '');
-  };
+  const col = (name: string) => colOf(header, name);
+  const b = buckets(header, today);
   const bairro = col('Bairro');
   const cidade = col('Cidade (Endereço)');
   const uf = col('Estado (Endereço)');
@@ -151,22 +258,18 @@ export function charts(
 
   return {
     total: ativos.length,
-    cidades: countBars(ativos.map(cidade), 8, 'Outras cidades'),
-    bairros: countBars(
-      ativos.map((r) => (bairro(r) && cidade(r) ? `${bairro(r)} · ${cidade(r)}` : '')),
-      10,
-      'Outros bairros',
-    ),
+    cidades: countBars(ativos.map(b.cidade), 8, 'Outras cidades'),
+    bairros: countBars(ativos.map(b.bairro), 10, 'Outros bairros'),
     distancia: bands(kms, FAIXAS),
     mediaKm: known.length ? known.reduce((s, k) => s + k, 0) / known.length : null,
     idade: bands(
       ativos.map((r) => ageAtToday(col('Data de nascimento')(r), today)),
       IDADES,
     ),
-    sexo: countBars(ativos.map(col('Sexo'))),
-    cor: countBars(ativos.map(col('Cor ou raça'))),
-    renda: countBars(ativos.map(col('Renda da família por mês'))),
-    escola: countBars(ativos.map(col('Essa escola era'))),
+    sexo: countBars(ativos.map(b.sexo)),
+    cor: countBars(ativos.map(b.cor)),
+    renda: countBars(ativos.map(b.renda)),
+    escola: countBars(ativos.map(b.escola)),
     pontos: [...pontos.values()].sort((a, b) => b.n - a.n),
   };
 }

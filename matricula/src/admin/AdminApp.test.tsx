@@ -413,6 +413,61 @@ describe('painel administrativo', () => {
   });
 });
 
+describe('filtro pelos gráficos', () => {
+  it('clicar numa barra filtra gráficos, visão geral e matrículas, e fica no endereço', async () => {
+    const user = userEvent.setup();
+    const h = [...header, 'Bairro', 'Cidade (Endereço)', 'Estado (Endereço)', 'Sexo'];
+    const base = panel('direcao');
+    const dados = {
+      ...base,
+      cabecalho: h,
+      linhas: base.linhas.map((l, i) => [
+        ...l,
+        i ? 'Peixinhos' : 'Rio Doce',
+        'Olinda',
+        'PE',
+        i ? 'Masculino' : 'Feminino',
+      ]),
+    };
+    api.mockImplementation(async (action: string) =>
+      action === 'login'
+        ? { status: 'ok', sessao: 's', nome: 'Maria', papel: 'direcao', exp: Date.now() + 1e6 }
+        : dados,
+    );
+    render(<AdminApp />);
+    await user.type(screen.getByLabelText('Login'), 'maria');
+    await user.type(screen.getByLabelText('Senha'), 'certa1234');
+    await user.click(screen.getByRole('button', { name: 'Entrar' }));
+    await screen.findByRole('heading', { name: 'Visão geral' });
+    const nav = screen.getByRole('navigation', { name: 'Seções do painel' });
+    await user.click(within(nav).getByRole('button', { name: /Gráficos/ }));
+
+    await user.click(screen.getByRole('button', { name: /^Rio Doce · Olinda: 1 \(50%\)/ }));
+    expect(window.location.pathname).toBe('/admin/graficos');
+    expect(new URLSearchParams(window.location.search).get('bairro')).toBe('Rio Doce · Olinda');
+    const filtros = screen.getByRole('region', { name: 'Filtros ativos' });
+    expect(filtros).toHaveTextContent('Mostrando 1 de 2 matrículas');
+    // O gráfico de sexo já segue o filtro: só Feminino.
+    expect(screen.queryByRole('button', { name: /^Masculino/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Rio Doce · Olinda/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+
+    // Outra aba: o filtro continua.
+    await user.click(within(nav).getByRole('button', { name: 'Matrículas' }));
+    expect(window.location.pathname).toBe('/admin/matriculas');
+    expect(window.location.search).toContain('bairro=');
+    expect(screen.getAllByText('Ana Souza').length).toBeGreaterThan(0);
+    expect(screen.queryByText('João Ávila')).not.toBeInTheDocument();
+
+    // Tirar o filtro pela faixa.
+    await user.click(screen.getByRole('button', { name: /Tirar filtro Bairro/ }));
+    expect(window.location.search).toBe('');
+    expect(screen.getAllByText('João Ávila').length).toBeGreaterThan(0);
+  });
+});
+
 async function entrarDepois(user: ReturnType<typeof userEvent.setup>) {
   api.mockImplementation(async (action: string) =>
     action === 'login'
