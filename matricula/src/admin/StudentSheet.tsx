@@ -43,8 +43,14 @@ export function StudentSheet({
   const sections = ficha(steps, header, rec.row);
 
   const save = async () => {
-    if (status === 'Pendente' && !obs.trim()) {
-      setMsg({ tone: 'error', text: 'Escreva o motivo da pendência.' });
+    if (status !== 'Matriculado' && !obs.trim()) {
+      setMsg({
+        tone: 'error',
+        text:
+          status === 'Pendente'
+            ? 'Escreva o motivo da pendência.'
+            : 'Escreva o motivo do cancelamento.',
+      });
       document.getElementById('motivo')?.focus();
       return;
     }
@@ -143,7 +149,7 @@ export function StudentSheet({
             {status !== 'Matriculado' && (
               <div>
                 <FieldLabel id="motivo">
-                  {status === 'Pendente' ? 'Motivo da pendência' : 'Motivo (opcional)'}
+                  {status === 'Pendente' ? 'Motivo da pendência' : 'Motivo do cancelamento'}
                 </FieldLabel>
                 <textarea
                   id="motivo"
@@ -151,7 +157,11 @@ export function StudentSheet({
                   value={obs}
                   maxLength={500}
                   onChange={(e) => setObs(e.target.value)}
-                  placeholder={status === 'Pendente' ? 'Ex.: falta comprovante de endereço' : ''}
+                  placeholder={
+                    status === 'Pendente'
+                      ? 'Ex.: falta comprovante de endereço'
+                      : 'Ex.: documentação errada, desclassificado'
+                  }
                   className={clsx(fieldClasses(false), 'resize-y')}
                 />
               </div>

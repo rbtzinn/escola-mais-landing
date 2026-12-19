@@ -271,7 +271,7 @@ describe('Apps Script de ponta a ponta (planilha falsa)', () => {
       sessao: coord,
       protocolo: 'MAT-2026-0002',
       status: 'Cancelado',
-      observacao: '',
+      observacao: 'Documentação errada',
     }) as { status: string; painel: Record<string, unknown> };
     expect(r.status).toBe('ok');
     expect(r.painel.aprovados).toBeUndefined();
@@ -279,6 +279,51 @@ describe('Apps Script de ponta a ponta (planilha falsa)', () => {
     expect(env.doPost({ action: 'periodo', sessao: coord, inicio: '', fim: '' })).toEqual({
       status: 'sem_permissao',
     });
+  });
+
+  it('cancelada vai para a aba Cancelados (com motivo); reativada volta; protocolo não repete', () => {
+    const env = loadScript({ matriculas: existing(3), aprovados: APROVADOS });
+    const sessao = login(env);
+    type Painel = { status: string; message?: string; linhas: string[][]; cabecalho: string[] };
+    const painel = () => env.doPost({ action: 'painel', sessao }) as Painel;
+    const protocolos = (rows: unknown[][]) => rows.slice(1).map((r) => r[1]);
+
+    // A cancelada antiga (MAT-2026-0003) sai da aba do ano na primeira vez que o painel abre.
+    const p0 = painel();
+    expect(protocolos(env.sheet('2026').grid)).toEqual(['MAT-2026-0001', 'MAT-2026-0002']);
+    const canc = env.sheet('Cancelados');
+    expect(canc.grid[0][0]).toBe('Período');
+    expect(canc.grid[1][0]).toBe('2026');
+    // O painel continua mostrando a cancelada (histórico).
+    expect(p0.linhas.map((l) => l[1])).toEqual(['MAT-2026-0001', 'MAT-2026-0002', 'MAT-2026-0003']);
+
+    // Cancelar pede motivo.
+    const status = (protocolo: string, st: string, observacao = '') =>
+      env.doPost({ action: 'status', sessao, protocolo, status: st, observacao }) as Painel;
+    expect(status('MAT-2026-0001', 'Cancelado')).toMatchObject({
+      status: 'erro',
+      message: 'Escreva o motivo do cancelamento.',
+    });
+    expect(status('MAT-2026-0001', 'Cancelado', 'Documentação errada').status).toBe('ok');
+    expect(protocolos(env.sheet('2026').grid)).toEqual(['MAT-2026-0002']);
+    const head = canc.grid[0] as string[];
+    const linha = canc.grid.find((r) => r[head.indexOf('Protocolo')] === 'MAT-2026-0001')!;
+    expect(linha[head.indexOf('Observação')]).toBe('Documentação errada');
+
+    // Novo envio: entra logo depois da última linha, com protocolo novo (não repete o 0002).
+    const outro = '111.444.777-35';
+    expect(env.doPost(envelope({ cpf: outro }))).toMatchObject({ protocolo: 'MAT-2026-0004' });
+    expect(protocolos(env.sheet('2026').grid)).toEqual(['MAT-2026-0002', 'MAT-2026-0004']);
+
+    // Reativar: volta para o fim da aba do ano com o mesmo protocolo.
+    expect(status('MAT-2026-0001', 'Matriculado').status).toBe('ok');
+    expect(protocolos(env.sheet('2026').grid)).toEqual([
+      'MAT-2026-0002',
+      'MAT-2026-0004',
+      'MAT-2026-0001',
+    ]);
+    expect(canc.grid.slice(1).map((r) => r[head.indexOf('Protocolo')])).toEqual(['MAT-2026-0003']);
+    expect(painel().linhas).toHaveLength(4);
   });
 
   it('ações da direção: período, aprovados e exceção, cada uma devolvendo o painel', () => {
