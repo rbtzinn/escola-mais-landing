@@ -527,6 +527,7 @@ export default function AdminApp() {
             diploma={diploma}
             registrosUsados={registros}
             proximos={data.proximos ?? ''}
+            liberado={(data.liberados ?? []).includes(openRec.protocolo)}
           />
         )}
       </div>

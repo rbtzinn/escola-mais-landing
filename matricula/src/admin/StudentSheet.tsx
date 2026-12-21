@@ -22,6 +22,7 @@ export function StudentSheet({
   diploma,
   registrosUsados,
   proximos = '',
+  liberado = false,
 }: {
   rec: Rec;
   header: string[];
@@ -32,6 +33,8 @@ export function StudentSheet({
   registrosUsados: string[];
   /** Próximos passos do comprovante (aba Período). */
   proximos?: string;
+  /** Cancelada cujo CPF já foi liberado para mandar o formulário de novo. */
+  liberado?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useFocusTrap(ref, true, onClose);
@@ -65,6 +68,19 @@ export function StudentSheet({
     setMsg(
       r.status === 'ok'
         ? { tone: 'ok', text: 'Status salvo.' }
+        : { tone: 'error', text: replyMessage(r) },
+    );
+  };
+
+  /** Cancelada bloqueia o CPF no período; este botão deixa o aluno mandar de novo. */
+  const liberar = async () => {
+    setBusy(true);
+    setMsg(null);
+    const r = await run('liberar_cpf', { protocolo: rec.protocolo });
+    setBusy(false);
+    setMsg(
+      r.status === 'ok'
+        ? { tone: 'ok', text: 'Liberado: o aluno já pode mandar o formulário de novo.' }
         : { tone: 'error', text: replyMessage(r) },
     );
   };
@@ -164,6 +180,33 @@ export function StudentSheet({
                   }
                   className={clsx(fieldClasses(false), 'resize-y')}
                 />
+              </div>
+            )}
+            {rec.status === 'Cancelado' && status === 'Cancelado' && (
+              <div className="rounded-xl border-2 border-fg/15 bg-muted p-3 text-sm">
+                {liberado ? (
+                  <p className="flex items-start gap-2 font-semibold">
+                    <Icon name="check" size={18} className="mt-0.5 shrink-0 text-ok" />
+                    Novo envio liberado: este CPF já pode mandar o formulário de novo.
+                  </p>
+                ) : (
+                  <>
+                    <p>
+                      Matrícula cancelada: este CPF{' '}
+                      <strong>não consegue mandar o formulário de novo</strong> neste período (o
+                      aluno vê o aviso para falar com a coordenação).
+                    </p>
+                    <Button
+                      variant="ghost"
+                      icon="refresh"
+                      className="mt-2"
+                      disabled={busy}
+                      onClick={() => void liberar()}
+                    >
+                      Liberar novo envio
+                    </Button>
+                  </>
+                )}
               </div>
             )}
             <Notice tone={msg?.tone}>{msg?.text}</Notice>

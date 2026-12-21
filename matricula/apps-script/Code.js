@@ -14,9 +14,9 @@
  *
  * Travas: só dentro do período (uma exceção libera um aluno fora dele); envios em rajada são
  * recusados. A lista de aprovados não bloqueia: serve de checklist na coluna "Lista de
- * aprovados" (Sim, Não, Sim com curso diferente ou Sem lista). Um CPF com matrícula que ainda
- * vale no período (não "Cancelado") não envia de novo: o formulário avisa e manda falar com a
- * coordenação, que cancela a matrícula se precisar.
+ * aprovados" (Sim, Não, Sim com curso diferente ou Sem lista). Um CPF com matrícula no período
+ * não envia de novo: valendo, o formulário avisa que ele já mandou; cancelada, avisa que foi
+ * cancelada. Nos dois casos manda falar com a coordenação, que só libera reativando a matrícula.
  * Toda matrícula entra como "Matriculado"; a coordenação pode marcar "Pendente" ou "Cancelado"
  * (os dois com motivo) pelo painel (/admin). Cancelada, a linha sai da aba do ano e vai para a aba
  * "Cancelados" (com a coluna "Período"), para a aba do ano ficar limpa para montar as turmas;
@@ -140,6 +140,8 @@ var FORM_NAME = 'Formulário';
 /** Matrículas canceladas de todos os períodos (a coluna "Período" diz de qual aba vieram). */
 var CANCEL_NAME = 'Cancelados';
 var CANCEL_PERIOD = 'Período';
+/** Preenchida pelo botão "Liberar novo envio" do painel: o CPF dessa cancelada pode mandar de novo. */
+var RELEASE_COL = 'Liberado para reenviar';
 var FORM_COLUMNS = ['Versão', 'Publicado em', 'Por', 'O que mudou', 'Formulário (não edite)'];
 /** Uma célula do Sheets guarda até 50 mil caracteres. */
 var MAX_FORM_JSON = 45000;
@@ -560,7 +562,7 @@ function verifyToken(token, secret, hmacFn, nowMs) {
  * O que cada papel pode fazer no painel. A coordenação vê, muda status, preenche o diploma e troca
  * o ano ou semestre da matrícula.
  */
-var COORD_ACTIONS = ['painel', 'status', 'diploma_aluno', 'ano_matricula'];
+var COORD_ACTIONS = ['painel', 'status', 'liberar_cpf', 'diploma_aluno', 'ano_matricula'];
 var ADMIN_ACTIONS = [
   'painel',
   'ano_matricula',
@@ -568,6 +570,7 @@ var ADMIN_ACTIONS = [
   'formulario_versao',
   'formulario_publicar',
   'status',
+  'liberar_cpf',
   'diploma_aluno',
   'diploma_config',
   'comprovante',
@@ -736,9 +739,51 @@ function check_(data) {
   var made = ensureSheets_();
   var g = gate_(made, data.cpf, data.nascimento);
   if (g.result) return g.result;
-  var dup = activeSubmission_(made, periodOf_(made, data.periodo), data.cpf);
-  if (dup) return { status: 'ja_enviado', enviadoEm: dup.enviadoEm };
+  var block = cpfBlock_(made, periodOf_(made, data.periodo), data.cpf);
+  if (block) return block;
   return { status: 'ok' };
+}
+
+/**
+ * Esse CPF pode mandar no período? Não, se já tem matrícula valendo ("ja_enviado") ou se uma
+ * matrícula dele foi cancelada pela coordenação ("cancelado": só reativando no painel). Devolve
+ * a resposta para o site, ou null se pode mandar.
+ */
+function cpfBlock_(made, periodo, cpf) {
+  var here = activeSubmission_(made, periodo, cpf);
+  if (here && !here.cancelado) return { status: 'ja_enviado', enviadoEm: here.enviadoEm };
+  // Cancelada ainda na aba do ano (de antes da aba Cancelados) ou já na aba Cancelados.
+  if (here || cancelledInPeriod_(made, periodo, cpf)) return { status: 'cancelado' };
+  return null;
+}
+
+/**
+ * Tem matrícula cancelada desse CPF no período na aba Cancelados (que não foi liberada pelo
+ * painel)? Lê só as colunas de CPF, período e liberação.
+ */
+function cancelledInPeriod_(made, periodo, cpf) {
+  var target = normCpf(cpf);
+  var src = made.byName[CANCEL_NAME];
+  if (src && src.getLastRow() >= 2) {
+    var sh = headerOf_(src);
+    var ic = sh.indexOf('CPF do aluno');
+    var ip = sh.indexOf(CANCEL_PERIOD);
+    var ir = sh.indexOf(RELEASE_COL);
+    if (ic >= 0 && ip >= 0) {
+      var n = src.getLastRow() - 1;
+      var cpfs = src.getRange(2, ic + 1, n, 1).getValues();
+      var pers = src.getRange(2, ip + 1, n, 1).getDisplayValues();
+      var rels = ir >= 0 ? src.getRange(2, ir + 1, n, 1).getDisplayValues() : null;
+      for (var i = 0; i < n; i++)
+        if (
+          normCpf(cpfs[i][0]) === target &&
+          String(pers[i][0]).trim() === periodo &&
+          !(rels && String(rels[i][0]).trim())
+        )
+          return true;
+    }
+  }
+  return false;
 }
 
 /** Ano ou semestre da matrícula: o escolhido no painel manda; o do site só vale com a Config vazia. */
@@ -748,8 +793,9 @@ function periodOf_(made, raw) {
 }
 
 /**
- * Matrícula desse CPF que ainda vale (não "Cancelado") na aba do período, ou null. Lê o
- * cabeçalho e a coluna do CPF; Status e data só das linhas do mesmo CPF.
+ * Matrícula desse CPF na aba do período: { enviadoEm } se alguma ainda vale, { cancelado: true }
+ * se só há canceladas (abas de antes da aba Cancelados), ou null. Lê o cabeçalho e a coluna do
+ * CPF; Status e data só das linhas do mesmo CPF.
  */
 function activeSubmission_(made, periodo, cpf) {
   var sheet = periodSheet_(made, periodo, false);
@@ -763,14 +809,18 @@ function activeSubmission_(made, periodo, cpf) {
   if (ic < 0) return null;
   var target = normCpf(cpf);
   var cpfs = sheet.getRange(2, ic + 1, lastRow - 1, 1).getValues();
+  var cancelado = false;
   for (var i = cpfs.length - 1; i >= 0; i--) {
     if (normCpf(cpfs[i][0]) !== target) continue;
     var line = i + 2;
-    if (is >= 0 && String(sheet.getRange(line, is + 1).getValue()).trim() === 'Cancelado') continue;
+    if (is >= 0 && String(sheet.getRange(line, is + 1).getValue()).trim() === 'Cancelado') {
+      cancelado = true;
+      continue;
+    }
     var at = ie >= 0 ? sheet.getRange(line, ie + 1).getValue() : '';
     return { enviadoEm: sentDate_(at) };
   }
-  return null;
+  return cancelado ? { cancelado: true } : null;
 }
 
 /** Só a data ("12/01/2027") do "Enviado em", que pode estar como texto ou como data. */
@@ -794,9 +844,9 @@ function prepareSave_(made, data) {
   var nascimento = columnValue(data, 'Data de nascimento');
   var g = gate_(made, data.cpf, nascimento);
   if (g.result) return { result: g.result };
-  // CPF que já tem matrícula valendo no período: só a coordenação cancela para enviar de novo.
-  var dup = activeSubmission_(made, periodo, data.cpf);
-  if (dup) return { result: { status: 'ja_enviado', enviadoEm: dup.enviadoEm } };
+  // CPF com matrícula valendo ou cancelada no período: não manda de novo (fala com a coordenação).
+  var block = cpfBlock_(made, periodo, data.cpf);
+  if (block) return { result: block };
   var lista = approvalCheck(
     readApprovedSheet_(made.approved),
     data.cpf,
@@ -1291,6 +1341,8 @@ function runAction_(made, session, data) {
   switch (data.action) {
     case 'status':
       return setStatus_(made, session, data);
+    case 'liberar_cpf':
+      return releaseCpf_(made, session, data);
     case 'diploma_aluno':
       return setDiplomaStudent_(made, session, data);
     case 'diploma_config':
@@ -1375,6 +1427,8 @@ function painel_(made, session, pedido) {
     })(),
     proximos: readNextSteps_(made.config),
     diploma: readDiplomaConfig_(made.diploma),
+    // Canceladas liberadas para mandar de novo (botão "Liberar novo envio" da ficha).
+    liberados: periodo ? releasedProtocols_(made, periodo) : [],
   };
   if (session.papel === 'direcao') {
     out.aprovados = readApprovedSheet_(made.approved).map(function (a, i) {
@@ -1434,6 +1488,49 @@ function setStatus_(made, session, data) {
     return { status: 'erro', message: 'Matrícula não encontrada.' };
   writeSummary_(made);
   return { status: 'ok' };
+}
+
+/**
+ * Botão "Liberar novo envio" (ficha de uma matrícula cancelada): o CPF volta a poder mandar o
+ * formulário no período, e a cancelada continua na aba Cancelados como histórico.
+ */
+function releaseCpf_(made, session, data) {
+  var periodo = isPeriod(data.periodo) && made.byName[data.periodo] ? data.periodo : made.periods[0];
+  var src = made.byName[CANCEL_NAME];
+  if (!src || src.getLastRow() < 2) return { status: 'erro', message: 'Matrícula cancelada não encontrada.' };
+  var sh = widenHeader_(src, headerOf_(src), [RELEASE_COL]);
+  var rows = src.getRange(2, 1, src.getLastRow() - 1, sh.length).getDisplayValues();
+  for (var i = 0; i < rows.length; i++) {
+    if (
+      String(rows[i][sh.indexOf('Protocolo')]).trim() !== String(data.protocolo) ||
+      String(rows[i][sh.indexOf(CANCEL_PERIOD)]).trim() !== periodo
+    )
+      continue;
+    src
+      .getRange(i + 2, sh.indexOf(RELEASE_COL) + 1)
+      .setNumberFormat('@')
+      .setValue(safeCell(stamp_() + ' · ' + session.nome));
+    return { status: 'ok' };
+  }
+  return { status: 'erro', message: 'Matrícula cancelada não encontrada.' };
+}
+
+/** Protocolos das canceladas do período que já foram liberadas para mandar de novo. */
+function releasedProtocols_(made, periodo) {
+  var src = made.byName[CANCEL_NAME];
+  if (!src || src.getLastRow() < 2) return [];
+  var sh = headerOf_(src);
+  var ir = sh.indexOf(RELEASE_COL);
+  if (ir < 0) return [];
+  return src
+    .getRange(2, 1, src.getLastRow() - 1, sh.length)
+    .getDisplayValues()
+    .filter(function (r) {
+      return String(r[sh.indexOf(CANCEL_PERIOD)]).trim() === periodo && String(r[ir]).trim();
+    })
+    .map(function (r) {
+      return String(r[sh.indexOf('Protocolo')]).trim();
+    });
 }
 
 /** CPF de uma matrícula da aba Cancelados (ou null se não está lá). */

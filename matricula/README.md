@@ -4,7 +4,7 @@ Formulário de matrícula da **ETE Chico Science**, feito para substituir o Goog
 
 ## O que evita erro
 
-- **CPF:** máscara e conferência dos dígitos verificadores. Barra quase todo erro de digitação, mas não diz de quem é o CPF (isso exigiria API paga da Receita). Também recusa o mesmo CPF para duas pessoas do formulário. Se o CPF já tem matrícula no período (que não esteja Cancelada), avisa logo no começo e manda falar com a coordenação, que cancela se precisar.
+- **CPF:** máscara e conferência dos dígitos verificadores. Barra quase todo erro de digitação, mas não diz de quem é o CPF (isso exigiria API paga da Receita). Também recusa o mesmo CPF para duas pessoas do formulário. Se o CPF já tem matrícula no período, avisa logo no começo e manda falar com a coordenação, que cancela se precisar. CPF com matrícula cancelada no período também fica bloqueado ("foi cancelada pela coordenação") até a coordenação tocar em **Liberar novo envio** na ficha.
 - **Telefones:** máscara de celular `(81) 9 9999-9999` e fixo, conferindo o DDD.
 - **Datas:** `dd/mm/aaaa`, recusando data que não existe, data no futuro, expedição do RG antes do nascimento e idade fora do esperado.
 - **Endereço:** o CEP preenche rua, bairro, cidade e estado (ViaCEP, com a BrasilAPI de reserva). "Não sei meu CEP" busca pelo nome da rua.
