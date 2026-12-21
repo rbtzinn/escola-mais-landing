@@ -378,6 +378,12 @@ describe('planilha, rascunho e envio', () => {
     expect(d.status !== 'ok' && blockedMessage(d)).toMatch(
       /já mandou a matrícula com esse CPF \(em 12\/01\/2027\)\. Se não foi você.*coordenação/,
     );
+    const canc = vi.fn(() => json({ status: 'cancelado' }));
+    const c = await checkInicio('https://x', input, canc as unknown as typeof fetch);
+    expect(c).toEqual({ status: 'cancelado' });
+    expect(c.status !== 'ok' && blockedMessage(c)).toBe(
+      'Sua matrícula com esse CPF foi cancelada pela coordenação. Para saber mais, fale com a coordenação.',
+    );
   });
 });
 

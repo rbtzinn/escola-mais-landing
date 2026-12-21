@@ -135,7 +135,7 @@ describe('Apps Script de ponta a ponta (planilha falsa)', () => {
     expect(s2.grid[4][(s2.grid[0] as string[]).indexOf('Lista de aprovados')]).toBe('Sem lista');
   });
 
-  it('CPF que já tem matrícula: a conferência e o envio avisam; cancelada, pode enviar de novo', () => {
+  it('CPF que já tem matrícula: a conferência e o envio avisam; cancelada, fica bloqueada', () => {
     const env = loadScript({ matriculas: existing(3), aprovados: APROVADOS });
     expect(env.doPost(envelope())).toMatchObject({ protocolo: 'MAT-2026-0004' });
     const sheet = env.sheet('2026');
@@ -146,12 +146,41 @@ describe('Apps Script de ponta a ponta (planilha falsa)', () => {
     );
     expect(env.doPost(envelope())).toEqual(aviso);
     expect(sheet.grid.length).toBe(5); // nada gravado
-    // A coordenação cancela: o aluno pode mandar de novo.
+    // Cancelada (aba antiga, ainda na aba do ano): continua bloqueada, com outro aviso.
     sheet.grid[4][2] = 'Cancelado';
     expect(env.doPost({ action: 'check', token: 't', cpf: CPF, nascimento: '15/03/2010' })).toEqual(
-      { status: 'ok' },
+      { status: 'cancelado' },
     );
-    expect(env.doPost(envelope())).toMatchObject({ status: 'ok', protocolo: 'MAT-2026-0005' });
+    expect(env.doPost(envelope())).toEqual({ status: 'cancelado' });
+    expect(sheet.grid.length).toBe(5);
+  });
+
+  it('CPF cancelado pelo painel fica bloqueado até a coordenação liberar novo envio', () => {
+    const env = loadScript({ matriculas: existing(2), aprovados: APROVADOS });
+    const sessao = login(env);
+    expect(env.doPost(envelope())).toMatchObject({ protocolo: 'MAT-2026-0003' });
+    const cancelar = env.doPost({
+      action: 'status',
+      sessao,
+      protocolo: 'MAT-2026-0003',
+      status: 'Cancelado',
+      observacao: 'Desclassificado',
+    }) as { status: string };
+    expect(cancelar.status).toBe('ok');
+    const check = () => env.doPost({ action: 'check', token: 't', cpf: CPF, nascimento: '15/03/2010' });
+    expect(check()).toEqual({ status: 'cancelado' });
+    expect(env.doPost(envelope())).toEqual({ status: 'cancelado' });
+    expect(
+      env.doPost({ action: 'liberar_cpf', sessao, protocolo: 'MAT-0000' }),
+    ).toMatchObject({ status: 'erro', message: 'Matrícula cancelada não encontrada.' });
+
+    expect(env.doPost({ action: 'liberar_cpf', sessao, protocolo: 'MAT-2026-0003' })).toMatchObject({
+      status: 'ok',
+    });
+    const painel = env.doPost({ action: 'painel', sessao }) as { liberados: string[] };
+    expect(painel.liberados).toEqual(['MAT-2026-0003']);
+    expect(check()).toEqual({ status: 'ok' });
+    expect(env.doPost(envelope())).toMatchObject({ status: 'ok', protocolo: 'MAT-2026-0004' });
   });
 
   it('nova tentativa do mesmo envio devolve o mesmo protocolo, sem gravar de novo', () => {

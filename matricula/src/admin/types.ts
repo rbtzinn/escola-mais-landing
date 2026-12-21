@@ -37,6 +37,8 @@ export interface PanelData {
   diploma?: unknown;
   /** Texto dos próximos passos do comprovante. */
   proximos?: string;
+  /** Protocolos das canceladas cujo CPF já pode mandar o formulário de novo. */
+  liberados?: string[];
 }
 
 /** Executa uma ação no Apps Script; com sucesso, o painel recarrega os dados. */

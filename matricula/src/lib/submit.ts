@@ -6,6 +6,8 @@ export type Blocked =
   | { status: 'muitas_tentativas' }
   /** Esse CPF já tem matrícula valendo no período (só a coordenação cancela). */
   | { status: 'ja_enviado'; enviadoEm: string }
+  /** Matrícula desse CPF cancelada pela coordenação no período (só ela libera, reativando). */
+  | { status: 'cancelado' }
   | { status: 'sem_configuracao' }
   | { status: 'erro'; message: string };
 
@@ -76,6 +78,8 @@ function blocked(data: Reply | null): Blocked {
       return { status: 'fora_do_periodo', inicio: data.inicio ?? '', fim: data.fim ?? '' };
     case 'ja_enviado':
       return { status: 'ja_enviado', enviadoEm: data.enviadoEm ?? '' };
+    case 'cancelado':
+      return { status: 'cancelado' };
     default:
       return { status: 'erro', message: data.message ?? 'Resposta inesperada da planilha.' };
   }
@@ -215,7 +219,9 @@ export function blockedMessage(r: Blocked): string {
           ? `As matrículas abrem em ${r.inicio}.`
           : 'As matrículas estão encerradas. Procure a secretaria.';
     case 'ja_enviado':
-      return `Você já mandou a matrícula com esse CPF${r.enviadoEm ? ` (em ${r.enviadoEm})` : ''}. Se não foi você, ou se mandou algo errado, fale com a coordenação: ela cancela a matrícula e você pode enviar de novo.`;
+      return `Você já mandou a matrícula com esse CPF${r.enviadoEm ? ` (em ${r.enviadoEm})` : ''}. Se não foi você, ou se mandou algo errado, fale com a coordenação.`;
+    case 'cancelado':
+      return 'Sua matrícula com esse CPF foi cancelada pela coordenação. Para saber mais, fale com a coordenação.';
     case 'muitas_tentativas':
       return 'Muitas tentativas agora. Espere alguns minutos e tente de novo.';
     case 'sem_configuracao':
