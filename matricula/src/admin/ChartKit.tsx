@@ -55,6 +55,9 @@ const tip = (b: Bar, total: number) => `${b.label}: ${b.n} (${pct(b.n, total)}%)
 const PICK_BTN =
   'cursor-pointer rounded-lg transition hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary';
 
+/** Respiro do sombreado nas laterais, sem tirar o texto e as barras do alinhamento do cartão. */
+const BLEED = '-mx-2.5 w-[calc(100%+1.25rem)] px-2.5';
+
 /** Mesmas categorias e ordem de `base`, com os números de agora (0 se sumiram no filtro). */
 function fixed(bars: Bar[], base: Bar[]): Bar[] {
   const now = new Map(bars.map((b) => [b.label, b.n]));
@@ -138,7 +141,7 @@ export function Donut({ bars, base = bars, total, title, selected, onPick }: Cha
               </span>
             </>
           );
-          const row = '-mx-1.5 flex min-h-8 w-[calc(100%+0.75rem)] items-center gap-2 px-1.5';
+          const row = clsx(BLEED, 'flex min-h-8 items-center gap-2');
           return (
             <li
               key={b.label}
@@ -274,7 +277,8 @@ export function HBars({
         {bars.map((b, i) => {
           const pick = canPick(b, onPick);
           const row = clsx(
-            'grid w-full grid-cols-[minmax(0,7.5rem)_minmax(0,1fr)_2rem] items-center gap-3 text-left text-sm transition-opacity sm:grid-cols-[minmax(0,9rem)_minmax(0,1fr)_2rem]',
+            BLEED,
+            'grid grid-cols-[minmax(0,7.5rem)_minmax(0,1fr)_2rem] items-center gap-3 text-left text-sm transition-opacity sm:grid-cols-[minmax(0,9rem)_minmax(0,1fr)_2rem]',
             pick && PICK_BTN,
             b.n ? faded(b, selected) : 'opacity-50',
           );
