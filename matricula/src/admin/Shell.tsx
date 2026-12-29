@@ -1,6 +1,5 @@
 import clsx from 'clsx';
 import { useRef, type ReactNode } from 'react';
-import { BrandLogo, Credit } from '@/components/Brand';
 import { Icon, type IconName } from '@/components/icons';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
 import { useTheme } from '@/hooks/useTheme';
@@ -23,8 +22,14 @@ function Brand({ compact = false }: { compact?: boolean }) {
   const CONFIG = usePanelConfig();
   return (
     <div className="min-w-0">
-      <BrandLogo compact={compact} />
-      <p className={clsx('text-sm text-cream/80', compact ? 'mt-1 truncate' : 'mt-2')}>
+      <p className={clsx('font-bold tracking-tight', compact ? 'text-lg' : 'text-xl')}>
+        Escola<span aria-hidden="true">+</span>
+        <span className="sr-only">mais</span>{' '}
+        <span className={clsx('font-pixel uppercase', compact ? 'text-xl' : 'text-2xl')}>
+          Painel
+        </span>
+      </p>
+      <p className={clsx('text-sm text-cream/80', compact && 'truncate')}>
         {CONFIG.escola} · {CONFIG.modalidade}
       </p>
     </div>
@@ -95,7 +100,6 @@ export function Sidebar<T extends string>({
           <Icon name="logout" size={20} />
           Sair
         </button>
-        <Credit className="px-3 text-cream/75 hover:text-cream" />
       </div>
     </aside>
   );
@@ -296,7 +300,6 @@ export function MoreSheet<T extends string>({
             Sair
           </button>
         </div>
-        <Credit className="mt-2 w-full justify-center text-fg-muted hover:text-fg" />
       </div>
     </div>
   );
