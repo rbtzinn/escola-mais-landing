@@ -3,6 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="theme-color" content="#fef1cf" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0a1236" media="(prefers-color-scheme: dark)" />
     <meta name="description" content="Formulário de matrícula da ETE Chico Science." />
@@ -12,7 +14,9 @@
       (function () {
         try {
           var t = null;
-          try { t = localStorage.getItem('theme'); } catch (e) {}
+          try {
+            t = localStorage.getItem('theme');
+          } catch (e) {}
           if (t !== 'light' && t !== 'dark')
             t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
           document.documentElement.setAttribute('data-theme', t);
