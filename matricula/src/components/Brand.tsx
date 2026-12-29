@@ -1,11 +1,21 @@
 import clsx from 'clsx';
 
-/** Marca do Escola+ (E com o mais), para fundo azul. O ícone da aba é o public/icon.svg. */
+/** Logo do Escola+ (livro aberto com o mais no meio), para fundo azul. O ícone da aba é o public/icon.svg. */
 export function BrandMark({ className }: { className?: string }) {
   return (
-    <svg viewBox="11 14 42 36" aria-hidden="true" className={clsx('shrink-0', className)}>
-      <path className="fill-cream" d="M11 14h22v8H20v6h8v8h-8v6h13v8H11z" />
-      <path className="fill-pink-soft" d="M39 21.5h7v7h7v7h-7v7h-7v-7h-7v-7h7z" />
+    <svg viewBox="38 175 1178 890" aria-hidden="true" className={clsx('shrink-0', className)}>
+      <path
+        className="fill-cream"
+        d="M183 222Q183 183 224 183C340 186 572 310 572 465V582Q572 601 552 601L387 603Q381 603 376 599Q310 550 218 538Q183 531 183 500ZM400 718H560Q575 718 575 733V960L540 940ZM1071 222Q1071 183 1030 183C914 186 682 310 682 465V582Q682 601 702 601L867 603Q873 603 878 599Q944 550 1036 538Q1071 531 1071 500ZM854 718H694Q679 718 679 733V960L714 940Z"
+      />
+      <path
+        className="fill-pink-soft"
+        d="M50 655Q38 608 82 608C340 598 540 790 577 962L553 988C430 870 290 830 135 849Q110 850 102 826ZM1204 655Q1216 608 1172 608C914 598 714 790 677 962L701 988C824 870 964 830 1119 849Q1144 850 1152 826Z"
+      />
+      <path
+        className="fill-yellow"
+        d="M603 941Q627 925 651 941L687 973Q703 994 687 1013L651 1047Q627 1065 603 1047L567 1013Q551 994 567 973Z"
+      />
     </svg>
   );
 }
@@ -14,7 +24,7 @@ export function BrandMark({ className }: { className?: string }) {
 export function BrandLogo({ compact = false }: { compact?: boolean }) {
   return (
     <p>
-      <BrandMark className={compact ? 'h-8 w-auto' : 'h-11 w-auto'} />
+      <BrandMark className={compact ? 'h-9 w-auto' : 'h-14 w-auto'} />
       <span className="sr-only">Escola mais</span>
     </p>
   );
