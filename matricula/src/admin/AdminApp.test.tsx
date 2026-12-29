@@ -273,9 +273,25 @@ describe('painel administrativo', () => {
       }),
     );
     await user.click(screen.getByRole('button', { name: 'Diploma de Ana Souza' }));
-    expect(await screen.findByRole('heading', { name: 'Diploma' })).toBeInTheDocument();
+    expect(await screen.findByRole('tab', { name: 'Diploma' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
     await user.click(screen.getByRole('button', { name: 'código SISTEC' }));
-    expect(screen.getByLabelText('Código SISTEC')).toHaveFocus();
+    expect(screen.getByLabelText(/^Código SISTEC.*falta/)).toHaveFocus();
+    await user.keyboard('ABC123');
+    expect(screen.getByLabelText('Código SISTEC')).toHaveValue('ABC123');
+
+    // Trocar de aba (clique ou setas) não perde o que foi digitado.
+    await user.click(screen.getByRole('tab', { name: 'Diploma' }));
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('tab', { name: 'Dados' })).toHaveFocus();
+    expect(screen.queryByRole('button', { name: 'Só salvar' })).not.toBeInTheDocument();
+    await user.keyboard('{Home}');
+    expect(screen.getByRole('radio', { name: 'Matriculado' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Salvar status' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Diploma' }));
+    expect(screen.getByLabelText('Código SISTEC')).toHaveValue('ABC123');
   });
 
   it('aba Formulário: clica na pergunta, muda o texto, exclui, restaura e publica', async () => {

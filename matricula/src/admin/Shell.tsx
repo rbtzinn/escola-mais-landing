@@ -22,7 +22,7 @@ const PAPEL = { direcao: 'Direção', coordenacao: 'Coordenação' } as const;
 function Brand({ compact = false }: { compact?: boolean }) {
   const CONFIG = usePanelConfig();
   return (
-    <div className="min-w-0">
+    <div className={clsx('min-w-0', !compact && 'flex flex-col items-center text-center')}>
       <BrandLogo compact={compact} />
       <p className={clsx('text-sm text-cream/80', compact ? 'mt-1 truncate' : 'mt-2')}>
         {CONFIG.escola} · {CONFIG.modalidade}
