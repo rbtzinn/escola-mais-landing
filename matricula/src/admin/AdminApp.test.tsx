@@ -485,6 +485,32 @@ describe('filtro pelos gráficos', () => {
     expect(window.location.search).toBe('');
     expect(screen.getAllByText('João Ávila').length).toBeGreaterThan(0);
   });
+
+  it('a tabela de alunos esconde as canceladas até pedir para ver', async () => {
+    const user = userEvent.setup();
+    const base = panel('direcao');
+    const st = base.cabecalho.indexOf('Status');
+    const linhas = base.linhas.map((l, i) => l.map((v, c) => (i && c === st ? 'Cancelado' : v)));
+    api.mockImplementation(async (action: string) =>
+      action === 'login'
+        ? { status: 'ok', sessao: 's', nome: 'Maria', papel: 'direcao', exp: Date.now() + 1e6 }
+        : { ...base, linhas },
+    );
+    render(<AdminApp />);
+    await user.type(screen.getByLabelText('Login'), 'maria');
+    await user.type(screen.getByLabelText('Senha'), 'certa1234');
+    await user.click(screen.getByRole('button', { name: 'Entrar' }));
+    await screen.findByRole('heading', { name: 'Visão geral' });
+    const nav = screen.getByRole('navigation', { name: 'Seções do painel' });
+    await user.click(within(nav).getByRole('button', { name: /Gráficos/ }));
+
+    const tabela = screen.getByRole('region', { name: 'Alunos' });
+    expect(tabela).toHaveTextContent('1 matrícula');
+    expect(within(tabela).queryByText('João Ávila')).not.toBeInTheDocument();
+    await user.click(within(tabela).getByRole('button', { name: 'Ver 1 cancelada' }));
+    expect(within(tabela).getAllByText('João Ávila').length).toBeGreaterThan(0);
+    expect(within(tabela).queryByText('Ana Souza')).not.toBeInTheDocument();
+  });
 });
 
 async function entrarDepois(user: ReturnType<typeof userEvent.setup>) {

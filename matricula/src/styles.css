@@ -30,6 +30,7 @@
   --danger: #b3261e;
   /* Verde do semáforo ("está tudo bem"), legível sobre o creme. */
   --ok: #0a7a43;
+  --on-ok: #fef1cf;
   /* Faixa de marca-texto atrás de uma palavra. */
   --marker: rgb(252 59 127 / 0.32);
   /* Verde da marca WhatsApp, com texto escuro (contraste AA). */
@@ -66,6 +67,7 @@
   --secondary: #ff8fb6;
   --danger: #ff8a80;
   --ok: #5ad696;
+  --on-ok: #141a3c;
   --marker: rgb(252 59 127 / 0.4);
   --ring: #ff8fb6;
   --line: #fef1cf;
@@ -95,6 +97,7 @@
   --color-on-accent: var(--on-accent);
   --color-danger: var(--danger);
   --color-ok: var(--ok);
+  --color-on-ok: var(--on-ok);
   --color-whatsapp: var(--whatsapp);
   --color-on-whatsapp: var(--on-whatsapp);
   --color-line: var(--line);

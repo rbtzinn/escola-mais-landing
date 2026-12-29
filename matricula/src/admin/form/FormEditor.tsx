@@ -557,7 +557,7 @@ export function FormEditor({
                   Versão {h.versao} · {h.por}{' '}
                   <span className="font-normal text-fg-muted">· {h.em}</span>
                   {i === 0 && (
-                    <span className="ml-2 rounded-full bg-ok px-2 py-0.5 text-xs font-bold text-cream">
+                    <span className="ml-2 rounded-full bg-ok px-2 py-0.5 text-xs font-bold text-on-ok">
                       no ar
                     </span>
                   )}

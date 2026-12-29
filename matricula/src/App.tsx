@@ -468,7 +468,7 @@ export default function App() {
                         here
                           ? 'bg-on-primary text-primary'
                           : done
-                            ? 'bg-ok text-cream'
+                            ? 'bg-ok text-on-ok'
                             : 'border border-fg/30',
                       )}
                     >
@@ -701,7 +701,7 @@ export default function App() {
 
           {phase === 'done' && (
             <section aria-labelledby="enviada" className="space-y-5 text-center">
-              <span className="mx-auto flex size-16 items-center justify-center rounded-full bg-ok text-cream">
+              <span className="mx-auto flex size-16 items-center justify-center rounded-full bg-ok text-on-ok">
                 <Icon name="check" size={36} strokeWidth={2.5} />
               </span>
               <h2

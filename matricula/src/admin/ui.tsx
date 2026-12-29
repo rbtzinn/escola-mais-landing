@@ -92,7 +92,7 @@ export function StatusBadge({ status }: { status: string }) {
         'inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-sm font-bold',
         status === 'Pendente' && 'bg-accent text-on-accent',
         status === 'Cancelado' && 'bg-fg/15 text-fg-muted line-through',
-        status !== 'Pendente' && status !== 'Cancelado' && 'bg-ok text-cream',
+        status !== 'Pendente' && status !== 'Cancelado' && 'bg-ok text-on-ok',
       )}
     >
       {status}
