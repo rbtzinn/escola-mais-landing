@@ -76,6 +76,34 @@ export function filterRecords(recs: Rec[], f: Filters): Rec[] {
   });
 }
 
+export type SortKey = 'nome' | 'curso' | 'envio';
+export interface Sort {
+  key: SortKey;
+  desc: boolean;
+}
+
+/** "20/11/2026 10:00" vira um texto que ordena por data; vazio ou estranho vai para o fim. */
+const envioKey = (s: string) => {
+  const m = /(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\D+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/.exec(s);
+  if (!m) return '';
+  const [, d, mes, a, h = '0', min = '0', seg = '0'] = m;
+  return [a, mes, d, h, min, seg].map((x) => x.padStart(2, '0')).join('');
+};
+
+/** Lista ordenada (sem mexer na original). No empate, vale a ordem da planilha: a última é a mais nova. */
+export function sortRecords(recs: Rec[], { key, desc }: Sort): Rec[] {
+  const text = (a: string, b: string) => a.localeCompare(b, 'pt-BR', { numeric: true });
+  const cmp = (a: Rec, b: Rec) =>
+    key === 'envio'
+      ? text(envioKey(a.enviadoEm), envioKey(b.enviadoEm))
+      : (key === 'curso' ? text(courseKey(a), courseKey(b)) : 0) || text(a.nome, b.nome);
+  const sinal = desc ? -1 : 1;
+  return recs
+    .map((r, i) => ({ r, i }))
+    .sort((a, b) => sinal * (cmp(a.r, b.r) || a.i - b.i))
+    .map(({ r }) => r);
+}
+
 export const courseKey = (r: { modalidade: string; curso: string }) =>
   [r.modalidade, r.curso].filter(Boolean).join(' · ') || 'Sem curso';
 

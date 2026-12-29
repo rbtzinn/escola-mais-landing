@@ -5,9 +5,12 @@ import {
   filterRecords,
   normalizeDate,
   parseAprovados,
+  sortRecords,
   stats,
   toCsv,
   toRecords,
+  type Rec,
+  type SortKey,
 } from './adminData';
 import { loadSession, saveSession } from './adminApi';
 import { buildSteps } from './schema';
@@ -172,5 +175,26 @@ describe('painel: sessão', () => {
     saveSession({ sessao: 'x', nome: 'Ana', papel: 'direcao', exp: 2000 });
     expect(loadSession(1000)?.nome).toBe('Ana');
     expect(loadSession(3000)).toBeNull();
+  });
+});
+
+describe('sortRecords', () => {
+  const rec = (nome: string, enviadoEm: string, curso = 'Farmácia') =>
+    ({ nome, enviadoEm, curso, modalidade: 'Integrado' }) as Rec;
+  const recs = [
+    rec('Bruna', '02/12/2026 09:00'),
+    rec('Álvaro', '20/11/2026 10:00', 'Nutrição'),
+    rec('Caio', '02/12/2026 09:00'),
+    rec('Davi', ''),
+  ];
+  const nomes = (key: SortKey, desc: boolean) =>
+    sortRecords(recs, { key, desc }).map((r) => r.nome);
+
+  it('por envio usa a data (não o texto), com empate pela última linha e sem data no fim', () => {
+    expect(nomes('envio', true)).toEqual(['Caio', 'Bruna', 'Álvaro', 'Davi']);
+  });
+  it('por nome ignora acento e por curso desempata pelo nome', () => {
+    expect(nomes('nome', false)).toEqual(['Álvaro', 'Bruna', 'Caio', 'Davi']);
+    expect(nomes('curso', false)).toEqual(['Bruna', 'Caio', 'Davi', 'Álvaro']);
   });
 });
