@@ -192,7 +192,7 @@ export function ChartTable({
           <ul className="grid gap-2 md:grid-cols-2 xl:hidden">
             {rows.map((r) => (
               <li
-                key={r.protocolo}
+                key={r.id}
                 className="rounded-2xl border-2 border-fg/15 bg-surface px-3 py-2.5 text-sm"
               >
                 <div className="flex items-start justify-between gap-2">
@@ -221,7 +221,7 @@ export function ChartTable({
             <table className="w-full table-fixed text-left">
               <colgroup>
                 <col />
-                <col className="w-40" />
+                <col className="w-40 2xl:w-[20%]" />
                 <col className="w-30" />
                 <col className="w-[21%]" />
                 <col className="w-15" />
@@ -239,10 +239,7 @@ export function ChartTable({
               </thead>
               <tbody>
                 {rows.map((r) => (
-                  <tr
-                    key={r.protocolo}
-                    className="border-b border-fg/10 last:border-0 hover:bg-muted"
-                  >
+                  <tr key={r.id} className="border-b border-fg/10 last:border-0 hover:bg-muted">
                     <td className="py-3 pr-3 pl-4">
                       <button
                         type="button"

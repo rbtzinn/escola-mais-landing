@@ -10,6 +10,8 @@ export type Status = (typeof STATUS)[number];
 
 /** Uma matrícula da planilha, com os campos que o painel usa e a linha inteira. */
 export interface Rec {
+  /** Identidade da linha na tela: o protocolo, com "#2", "#3"... se ele se repetir na planilha. */
+  id: string;
   protocolo: string;
   status: string;
   observacao: string;
@@ -28,9 +30,16 @@ export function toRecords(header: string[], rows: string[][]): Rec[] {
     const i = header.indexOf(name);
     return i >= 0 ? String(r[i] ?? '').trim() : '';
   };
+  const vistos = new Map<string, number>();
+  const idOf = (protocolo: string) => {
+    const n = (vistos.get(protocolo) ?? 0) + 1;
+    vistos.set(protocolo, n);
+    return n === 1 ? protocolo : `${protocolo}#${n}`;
+  };
   return rows
     .filter((r) => at(r, 'Protocolo'))
     .map((r) => ({
+      id: idOf(at(r, 'Protocolo')),
       protocolo: at(r, 'Protocolo'),
       status: at(r, 'Status') || 'Matriculado',
       observacao: at(r, 'Observação'),
@@ -214,7 +223,13 @@ export function ficha(steps: Step[], header: string[], row: string[]): FichaSect
     sections.get(title)!.items.push({ label, value });
   };
   // Status e diploma têm seções próprias na ficha.
-  const SKIP = new Set<string>(['Status', 'Observação', 'Alterado por', 'Alterado em', ...DIPLOMA_COLUMNS]);
+  const SKIP = new Set<string>([
+    'Status',
+    'Observação',
+    'Alterado por',
+    'Alterado em',
+    ...DIPLOMA_COLUMNS,
+  ]);
   header.forEach((col, i) => {
     const value = String(row[i] ?? '').trim();
     if (!col || !value || SKIP.has(col)) return;

@@ -50,7 +50,7 @@ function ChartCard({
     onPick: (label: string) => onFilter(dim, label === selected ? undefined : label),
   };
   return (
-    <Card title={title}>
+    <Card dense title={title}>
       {note && <p className="-mt-1 mb-3 text-sm text-fg-muted">{note}</p>}
       {kind === 'donut' && <Donut bars={bars} total={total} title={title} {...pick} />}
       {kind === 'columns' && (
@@ -86,7 +86,7 @@ function DistanceMap({ pontos, escola }: { pontos: Point[]; escola: [number, num
     <figure>
       <svg
         viewBox="-170 -170 340 340"
-        className="mx-auto block w-full max-w-md"
+        className="mx-auto block w-full max-w-80"
         role="img"
         aria-label={`Mapa de distância até a escola. Bairros com mais alunos: ${resumo}.`}
       >
@@ -140,14 +140,15 @@ function DistanceMap({ pontos, escola }: { pontos: Point[]; escola: [number, num
   );
 }
 
-function CompareYears({ rows }: { rows: unknown[][] }) {
+function CompareYears({ rows, filtrando }: { rows: unknown[][]; filtrando: boolean }) {
   const anos = [...compareYears(rows)].sort((a, b) => periodKey(a.periodo) - periodKey(b.periodo));
   if (anos.length === 0) return null;
   const cursos = [...new Set(anos.flatMap((a) => a.cursos.map((c) => c.label)))].sort();
   return (
-    <Card title="Comparar anos">
+    <Card dense title="Comparar anos">
       <p className="-mt-1 mb-3 text-sm text-fg-muted">
         Matrículas ativas por curso em cada ano ou semestre.
+        {filtrando && ' Mostra todos os alunos, sem os filtros.'}
       </p>
       <GroupedColumns
         title="Matrículas por curso em cada ano"
@@ -200,7 +201,7 @@ export function Charts({
   const escola = locais.escola;
   const semDistancia = c.distancia.find((b) => b.label === 'Sem informação')?.n ?? 0;
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <ChartFilters recs={recs} filters={filters} onFilter={onFilter} />
       {c.total === 0 ? (
         <Card>
@@ -216,11 +217,9 @@ export function Charts({
             Clique numa barra ou fatia para filtrar o painel todo (gráficos, visão geral e
             matrículas). Clique de novo para tirar.
           </p>
-          <section aria-labelledby="g-onde" className="space-y-4">
-            <h2 id="g-onde" className="font-display text-3xl font-extrabold">
-              Onde moram
-            </h2>
-            <div className="grid gap-6 lg:grid-cols-2">
+          {/* Colunas fixas: cada gráfico encosta no de cima, sem buracos, e não troca de lugar ao filtrar. */}
+          <div className="grid items-start gap-4 lg:grid-cols-2 2xl:grid-cols-3">
+            <div className="grid gap-4">
               <ChartCard
                 title="Por cidade"
                 bars={c.cidades}
@@ -229,24 +228,7 @@ export function Charts({
                 dim="cidade"
                 {...f}
               />
-              <ChartCard
-                title="Por bairro"
-                bars={c.bairros}
-                total={tot('bairro')}
-                kind="hbars"
-                fill="var(--chart-2)"
-                dim="bairro"
-                {...f}
-              />
-            </div>
-          </section>
-
-          <section aria-labelledby="g-dist" className="space-y-4">
-            <h2 id="g-dist" className="font-display text-3xl font-extrabold">
-              Distância da escola
-            </h2>
-            <div className="grid gap-6 lg:grid-cols-2">
-              <Card title="Faixas de distância">
+              <Card dense title="Faixas de distância">
                 {c.mediaKm != null && (
                   <p className="-mt-1 mb-3 text-sm text-fg-muted">
                     Em média, <strong className="text-fg">{km(c.mediaKm)} km</strong> em linha reta.
@@ -260,6 +242,7 @@ export function Charts({
                   selected={filters.distancia}
                   onPick={(l) => onFilter('distancia', l === filters.distancia ? undefined : l)}
                 />
+                <p className="sr-only">Faixas usadas: {FAIXAS.map((f) => f.label).join(', ')}.</p>
                 {semDistancia > 0 && (
                   <p className="mt-3 text-sm text-fg-muted">
                     "Sem informação": matrícula antiga ou bairro que o mapa não achou. Na planilha,
@@ -267,20 +250,6 @@ export function Charts({
                   </p>
                 )}
               </Card>
-              {escola && c.pontos.length > 0 && (
-                <Card title="Mapa">
-                  <DistanceMap pontos={c.pontos} escola={escola} />
-                </Card>
-              )}
-            </div>
-            <p className="sr-only">Faixas usadas: {FAIXAS.map((f) => f.label).join(', ')}.</p>
-          </section>
-
-          <section aria-labelledby="g-perfil" className="space-y-4">
-            <h2 id="g-perfil" className="font-display text-3xl font-extrabold">
-              Perfil dos alunos
-            </h2>
-            <div className="grid gap-6 lg:grid-cols-2">
               <ChartCard
                 title="Idade"
                 bars={c.idade}
@@ -290,6 +259,34 @@ export function Charts({
                 dim="idade"
                 {...f}
               />
+            </div>
+            <div className="grid gap-4">
+              <ChartCard
+                title="Por bairro"
+                bars={c.bairros}
+                total={tot('bairro')}
+                kind="hbars"
+                fill="var(--chart-2)"
+                dim="bairro"
+                {...f}
+              />
+              <ChartCard
+                title="Renda da família"
+                bars={c.renda}
+                total={tot('renda')}
+                kind="hbars"
+                fill="var(--chart-3)"
+                dim="renda"
+                {...f}
+              />
+              <CompareYears rows={comparativo} filtrando={filtrando} />
+            </div>
+            <div className="grid items-start gap-4 lg:max-2xl:col-span-2 lg:max-2xl:grid-cols-2">
+              {escola && c.pontos.length > 0 && (
+                <Card dense title="Mapa">
+                  <DistanceMap pontos={c.pontos} escola={escola} />
+                </Card>
+              )}
               <ChartCard
                 title="Sexo"
                 bars={c.sexo}
@@ -314,19 +311,11 @@ export function Charts({
                 dim="escola"
                 {...f}
               />
-              <ChartCard
-                title="Renda da família"
-                bars={c.renda}
-                total={tot('renda')}
-                kind="hbars"
-                fill="var(--chart-3)"
-                dim="renda"
-                {...f}
-              />
             </div>
-          </section>
+          </div>
         </>
       )}
+      {c.total === 0 && <CompareYears rows={comparativo} filtrando={filtrando} />}
       <ChartTable
         header={header}
         recs={filterRecs(header, recs, filters)}
@@ -334,12 +323,6 @@ export function Charts({
         onFilter={onFilter}
         onOpen={onOpen}
       />
-      {filtrando && comparativo.length > 0 && (
-        <p className="text-sm text-fg-muted">
-          "Comparar anos" mostra todos os alunos, sem os filtros.
-        </p>
-      )}
-      <CompareYears rows={comparativo} />
     </div>
   );
 }

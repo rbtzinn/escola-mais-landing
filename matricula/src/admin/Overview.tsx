@@ -138,7 +138,7 @@ export function Overview({
         ) : (
           <ul className="divide-y divide-fg/10">
             {pend.map((r) => (
-              <li key={r.protocolo}>
+              <li key={r.id}>
                 <button
                   type="button"
                   onClick={() => onOpen(r)}
