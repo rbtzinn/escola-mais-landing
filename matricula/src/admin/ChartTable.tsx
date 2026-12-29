@@ -1,5 +1,5 @@
 import clsx from 'clsx';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Icon } from '@/components/icons';
 import { Listbox } from '@/components/ui/Listbox';
 import { ageAtToday, buckets, DIM_LABEL, type Dim, type Filters } from '@/lib/charts';
@@ -89,10 +89,12 @@ function Pick({
   shown = value,
   filters,
   onFilter,
+  children,
 }: {
   dim: Dim;
   value: string;
   shown?: string;
+  children?: ReactNode;
   filters: Filters;
   onFilter: OnFilter;
 }) {
@@ -103,20 +105,22 @@ function Pick({
       type="button"
       aria-pressed={on}
       aria-label={`${on ? 'Tirar filtro' : 'Filtrar'} ${DIM_LABEL[dim]}: ${value}`}
+      title={shown}
       onClick={() => onFilter(dim, on ? undefined : value)}
       className={clsx(
-        'rounded-md px-1 text-left underline decoration-fg/25 decoration-dotted underline-offset-4 hover:bg-muted hover:decoration-primary focus-visible:outline-2 focus-visible:outline-primary',
-        on && 'font-bold text-primary decoration-primary',
+        'block max-w-full truncate rounded-sm text-left underline-offset-4 hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary',
+        on && 'font-bold text-primary',
       )}
     >
-      {shown}
+      {children ?? shown}
     </button>
   );
 }
 
 /**
  * Tabela dos alunos que batem com os filtros, embaixo dos gráficos. Clicar no curso, status,
- * bairro, idade ou sexo filtra; no nome, abre a ficha.
+ * bairro, idade ou sexo filtra; no nome, abre a ficha. Como nos gráficos, as canceladas ficam de
+ * fora, a não ser que o filtro de status peça.
  */
 export function ChartTable({
   header,
@@ -135,10 +139,18 @@ export function ChartTable({
   const [limit, setLimit] = useState(PAGE);
   const b = useMemo(() => buckets(header), [header]);
   const nascIdx = header.indexOf('Data de nascimento');
+  const soCanceladas = filters.status === 'Cancelado';
   const sorted = useMemo(
-    () => [...recs].sort((x, y) => x.nome.localeCompare(y.nome, 'pt-BR', { numeric: true })),
-    [recs],
+    () =>
+      recs
+        .filter((r) => soCanceladas || r.status !== 'Cancelado')
+        .sort((x, y) => x.nome.localeCompare(y.nome, 'pt-BR', { numeric: true })),
+    [recs, soCanceladas],
   );
+  const escondidas = recs.length - sorted.length;
+  // Uma modalidade só (o normal no painel): o nome dela em toda linha não diz nada.
+  const umaModalidade = new Set(recs.map((r) => r.modalidade)).size === 1;
+  const curso = (r: Rec) => (umaModalidade && r.curso) || courseKey(r);
   const rows = sorted.slice(0, limit);
   const idade = (r: Rec) => {
     const a = nascIdx >= 0 ? ageAtToday(String(r.row[nascIdx] ?? ''), new Date()) : null;
@@ -152,22 +164,32 @@ export function ChartTable({
         <h2 id="g-alunos" className="font-display text-3xl font-extrabold">
           Alunos
         </h2>
-        <p className="text-sm text-fg-muted" role="status">
-          {recs.length} {recs.length === 1 ? 'matrícula' : 'matrículas'} (todas, inclusive
-          canceladas)
+        <p className="flex flex-wrap items-baseline gap-x-2 text-sm text-fg-muted">
+          <span role="status">
+            {sorted.length} {sorted.length === 1 ? 'matrícula' : 'matrículas'}
+          </span>
+          {escondidas > 0 && (
+            <button
+              type="button"
+              onClick={() => onFilter('status', 'Cancelado')}
+              className="font-semibold text-primary underline-offset-4 hover:underline"
+            >
+              Ver {escondidas} {escondidas === 1 ? 'cancelada' : 'canceladas'}
+            </button>
+          )}
         </p>
       </div>
       <p className="text-sm text-fg-muted">
         Clique no curso, status, bairro, idade ou sexo para filtrar; no nome, para abrir a ficha.
       </p>
-      {recs.length === 0 ? (
+      {sorted.length === 0 ? (
         <p className="rounded-2xl border-2 border-dashed border-fg/20 p-6 text-center text-fg-muted">
           Nenhuma matrícula com esses filtros.
         </p>
       ) : (
         <>
-          {/* Celular: cartões. */}
-          <ul className="space-y-2 lg:hidden">
+          {/* Celular e telas estreitas: cartões. */}
+          <ul className="grid gap-2 md:grid-cols-2 xl:hidden">
             {rows.map((r) => (
               <li
                 key={r.protocolo}
@@ -184,7 +206,7 @@ export function ChartTable({
                   <StatusBadge status={r.status} />
                 </div>
                 <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-fg-muted">
-                  <Pick dim="curso" value={courseKey(r)} {...f} />
+                  <Pick dim="curso" value={courseKey(r)} shown={curso(r)} {...f} />
                   <Pick dim="bairro" value={b.bairro(r)} {...f} />
                   {idade(r) && (
                     <Pick dim="idade" value={b.idade(r)} shown={`${idade(r)} anos`} {...f} />
@@ -195,40 +217,54 @@ export function ChartTable({
             ))}
           </ul>
           {/* Computador: tabela. */}
-          <div className="hidden overflow-x-auto rounded-2xl border-2 border-fg/15 bg-surface lg:block">
-            <table className="w-full text-left text-sm">
+          <div className="hidden overflow-x-auto rounded-2xl border-2 border-fg/15 bg-surface xl:block">
+            <table className="w-full table-fixed text-left">
+              <colgroup>
+                <col />
+                <col className="w-40" />
+                <col className="w-30" />
+                <col className="w-[21%]" />
+                <col className="w-15" />
+                <col className="w-24" />
+              </colgroup>
               <thead className="border-b-2 border-fg/10 text-xs font-bold text-fg-muted uppercase">
                 <tr>
-                  <th className="px-4 py-2">Aluno</th>
-                  <th className="px-3 py-2">Curso</th>
-                  <th className="px-3 py-2">Status</th>
-                  <th className="px-3 py-2">Bairro</th>
-                  <th className="px-3 py-2">Idade</th>
-                  <th className="px-3 py-2">Sexo</th>
+                  <th className="py-2 pr-3 pl-4">Aluno</th>
+                  <th className="py-2 pr-3">Curso</th>
+                  <th className="py-2 pr-3">Status</th>
+                  <th className="py-2 pr-3">Bairro</th>
+                  <th className="py-2 pr-3">Idade</th>
+                  <th className="py-2 pr-4">Sexo</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((r) => (
-                  <tr key={r.protocolo} className="border-b border-fg/10 last:border-0">
-                    <td className="px-4 py-2">
+                  <tr
+                    key={r.protocolo}
+                    className="border-b border-fg/10 last:border-0 hover:bg-muted"
+                  >
+                    <td className="py-3 pr-3 pl-4">
                       <button
                         type="button"
+                        title={r.nome}
                         onClick={() => onOpen(r)}
-                        className="text-left font-semibold hover:underline"
+                        className="block max-w-full truncate text-left font-semibold hover:underline"
                       >
                         {r.nome || '(sem nome)'}
                       </button>
                     </td>
-                    <td className="px-3 py-2">
-                      <Pick dim="curso" value={courseKey(r)} {...f} />
+                    <td className="py-3 pr-3">
+                      <Pick dim="curso" value={courseKey(r)} shown={curso(r)} {...f} />
                     </td>
-                    <td className="px-3 py-2">
-                      <Pick dim="status" value={r.status} {...f} />
+                    <td className="py-3 pr-3">
+                      <Pick dim="status" value={r.status} {...f}>
+                        <StatusBadge status={r.status} />
+                      </Pick>
                     </td>
-                    <td className="px-3 py-2">
+                    <td className="py-3 pr-3 text-sm text-fg-muted">
                       <Pick dim="bairro" value={b.bairro(r)} {...f} />
                     </td>
-                    <td className="px-3 py-2 tabular-nums">
+                    <td className="py-3 pr-3 text-sm text-fg-muted tabular-nums">
                       <Pick
                         dim="idade"
                         value={idade(r) ? b.idade(r) : ''}
@@ -236,7 +272,7 @@ export function ChartTable({
                         {...f}
                       />
                     </td>
-                    <td className="px-3 py-2">
+                    <td className="py-3 pr-4 text-sm text-fg-muted">
                       <Pick dim="sexo" value={b.sexo(r)} {...f} />
                     </td>
                   </tr>
