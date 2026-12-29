@@ -55,7 +55,7 @@ export function Card({
   return (
     <section className={clsx(
         'min-w-0 rounded-2xl border-2 border-fg/15 bg-surface p-4',
-        !dense && 'sm:p-5',
+        dense ? 'flex flex-col' : 'sm:p-5',
         className,
       )}>
       {(title || action) && (
@@ -68,7 +68,7 @@ export function Card({
           {action}
         </div>
       )}
-      {children}
+      {dense ? <div className="flex grow flex-col justify-center">{children}</div> : children}
     </section>
   );
 }

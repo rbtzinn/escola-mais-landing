@@ -272,13 +272,16 @@ export function HBars({
     <figure
       role={onPick ? undefined : 'img'}
       aria-label={`${title}: ${resumo(bars, total)}`}
-      className="m-0"
+      className="m-0 flex grow flex-col"
     >
-      <div aria-hidden={onPick ? undefined : true} className="space-y-2">
+      <div
+        aria-hidden={onPick ? undefined : true}
+        className="flex grow flex-col justify-center gap-2"
+      >
         {bars.map((b) => {
           const pick = canPick(b, onPick);
           const row = clsx(
-            'grid w-full grid-cols-[minmax(0,8.5rem)_minmax(0,1fr)] items-center gap-2 text-left transition-opacity sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)]',
+            'grid max-h-12 w-full grow grid-cols-[minmax(0,8.5rem)_minmax(0,1fr)] items-center gap-2 text-left transition-opacity sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)]',
             pick && PICK_BTN,
             faded(b, selected),
           );
@@ -292,7 +295,7 @@ export function HBars({
               >
                 {b.label}
               </span>
-              <span aria-hidden="true" className="relative block h-7">
+              <span aria-hidden="true" className="relative block h-full min-h-7">
                 {ticks.slice(1).map((t) => (
                   <span
                     key={t}
@@ -301,7 +304,7 @@ export function HBars({
                   />
                 ))}
                 <span className="absolute inset-y-0 left-0 border-l-2 border-fg/30" />
-                <span className="relative flex h-full items-center gap-1.5">
+                <span className="absolute inset-0 flex items-center gap-1.5">
                   <span
                     className="block h-full rounded-r-md"
                     style={{
