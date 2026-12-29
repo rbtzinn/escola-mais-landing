@@ -43,17 +43,28 @@ export function Card({
   action,
   children,
   className,
+  dense,
 }: {
   title?: string;
   action?: ReactNode;
   children: ReactNode;
   className?: string;
+  /** Mais compacto (grade de gráficos). */
+  dense?: boolean;
 }) {
   return (
-    <section className={clsx('rounded-2xl border-2 border-fg/15 bg-surface p-4 sm:p-5', className)}>
+    <section className={clsx(
+        'min-w-0 rounded-2xl border-2 border-fg/15 bg-surface p-4',
+        !dense && 'sm:p-5',
+        className,
+      )}>
       {(title || action) && (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          {title && <h2 className="font-display text-2xl font-extrabold">{title}</h2>}
+          {title && (
+            <h2 className={clsx('font-display font-extrabold', dense ? 'text-xl' : 'text-2xl')}>
+              {title}
+            </h2>
+          )}
           {action}
         </div>
       )}

@@ -116,10 +116,7 @@ export function Students({
             <span>Enviado em</span>
           </li>
           {list.map((r) => (
-            <li
-              key={r.protocolo}
-              className="flex items-stretch border-b border-fg/10 last:border-0"
-            >
+            <li key={r.id} className="flex items-stretch border-b border-fg/10 last:border-0">
               <button
                 type="button"
                 onClick={() => onOpen(r)}
@@ -155,18 +152,18 @@ export function Students({
                   type="button"
                   aria-label={`Diploma de ${r.nome || r.protocolo}`}
                   title="Baixar diploma"
-                  disabled={gerando === r.protocolo}
+                  disabled={gerando === r.id}
                   onClick={async () => {
-                    setGerando(r.protocolo);
+                    setGerando(r.id);
                     await onDiploma(r);
                     setGerando('');
                   }}
                   className="flex min-h-11 w-14 shrink-0 flex-col items-center justify-center gap-0.5 border-l border-fg/10 text-xs font-semibold text-primary hover:bg-muted disabled:opacity-60"
                 >
                   <Icon
-                    name={gerando === r.protocolo ? 'refresh' : 'school'}
+                    name={gerando === r.id ? 'refresh' : 'school'}
                     size={18}
-                    className={gerando === r.protocolo ? 'motion-safe:animate-spin' : undefined}
+                    className={gerando === r.id ? 'motion-safe:animate-spin' : undefined}
                   />
                   Diploma
                 </button>

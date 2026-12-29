@@ -398,7 +398,7 @@ describe('painel administrativo', () => {
         name: /Gráficos/,
       }),
     );
-    expect(screen.getByRole('heading', { name: 'Onde moram' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Por cidade' })).toBeInTheDocument();
     expect(screen.getByRole('img', { name: /Mapa de distância/ })).toBeInTheDocument();
     expect(screen.getByText('Até 2 km')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Comparar anos' })).toBeInTheDocument();
@@ -510,6 +510,36 @@ describe('filtro pelos gráficos', () => {
     await user.click(within(tabela).getByRole('button', { name: 'Ver 1 cancelada' }));
     expect(within(tabela).getAllByText('João Ávila').length).toBeGreaterThan(0);
     expect(within(tabela).queryByText('Ana Souza')).not.toBeInTheDocument();
+  });
+
+  it('protocolo repetido: a cancelada não fica presa na tabela e a ficha avisa', async () => {
+    const user = userEvent.setup();
+    const base = panel('direcao');
+    const st = base.cabecalho.indexOf('Status');
+    const cancelada = base.linhas[1].map((v, c) => (c === st ? 'Cancelado' : v));
+    api.mockImplementation(async (action: string) =>
+      action === 'login'
+        ? { status: 'ok', sessao: 's', nome: 'Maria', papel: 'direcao', exp: Date.now() + 1e6 }
+        : { ...base, linhas: [base.linhas[0], cancelada, cancelada] },
+    );
+    window.history.replaceState(null, '', '/admin/graficos?status=Matriculado');
+    render(<AdminApp />);
+    await user.type(screen.getByLabelText('Login'), 'maria');
+    await user.type(screen.getByLabelText('Senha'), 'certa1234');
+    await user.click(screen.getByRole('button', { name: 'Entrar' }));
+    const tabela = await screen.findByRole('region', { name: 'Alunos' });
+    const status = async (nome: string) => {
+      await user.click(screen.getByLabelText('Status'));
+      await user.click(screen.getByRole('option', { name: nome }));
+    };
+    await status('Cancelado');
+    expect(within(tabela).getAllByText('João Ávila').length).toBeGreaterThan(0);
+    await status('Todos');
+    expect(within(tabela).queryByText('João Ávila')).not.toBeInTheDocument();
+
+    await status('Cancelado');
+    await user.click(within(tabela).getAllByRole('button', { name: 'João Ávila' })[0]);
+    expect(screen.getByRole('note')).toHaveTextContent('Protocolo repetido na planilha');
   });
 });
 

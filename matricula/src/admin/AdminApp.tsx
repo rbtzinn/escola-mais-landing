@@ -275,7 +275,7 @@ export default function AdminApp() {
   // O formulário de fábrica da modalidade; o editado (aba Formulário) vem da planilha com o painel.
   const base = useMemo(() => buildSteps(cfg), [cfg]);
   const STEPS = useMemo(() => applyForm(base, parseOverride(formDados)), [base, formDados]);
-  const openRec: Rec | undefined = recs.find((r) => r.protocolo === open);
+  const openRec: Rec | undefined = recs.find((r) => r.id === open);
   const select = (t: Tab) => {
     go({ tab: t, form: null });
     window.scrollTo({ top: 0 });
@@ -321,7 +321,11 @@ export default function AdminApp() {
           )}
           <main
             className={clsx(
-              'mx-auto max-w-5xl space-y-5 px-4 py-5 sm:px-8 sm:py-8',
+              'mx-auto px-4 py-5',
+              // Gráficos e Matrículas usam a largura toda; as outras abas são de leitura e campos.
+              anySession && (current === 'graficos' || current === 'alunos')
+                ? 'space-y-4 sm:px-6'
+                : 'max-w-5xl space-y-5 sm:px-8 sm:py-8',
               anySession && 'pb-[calc(var(--nav-space)+1.5rem)] lg:pb-10',
             )}
           >
@@ -422,21 +426,21 @@ export default function AdminApp() {
                     periodo={data.periodo_aba ?? ''}
                     filters={filtros}
                     onFilter={(d, v, replace) => setFilter({ ...filtros, [d]: v }, replace)}
-                    onOpen={(r) => setOpen(r.protocolo)}
+                    onOpen={(r) => setOpen(r.id)}
                   />
                 )}
                 {current === 'geral' && (
-                  <Overview stats={st} recs={shown} onOpen={(r) => setOpen(r.protocolo)} />
+                  <Overview stats={st} recs={shown} onOpen={(r) => setOpen(r.id)} />
                 )}
                 {current === 'alunos' && (
                   <Students
                     recs={shown}
                     header={data.cabecalho}
-                    onOpen={(r) => setOpen(r.protocolo)}
+                    onOpen={(r) => setOpen(r.id)}
                     onDiploma={async (r) => {
                       const fill = fillFromSaved(STEPS, data.cabecalho, r.row, r.cpf, diploma);
                       // Falta algo (ex.: SISTEC)? A ficha abre mostrando o quê.
-                      if (fill.missing.length) return setOpen(r.protocolo);
+                      if (fill.missing.length) return setOpen(r.id);
                       try {
                         await downloadDiploma(fill, fill.values.nome || r.nome);
                       } catch (e) {
@@ -518,7 +522,7 @@ export default function AdminApp() {
 
         {openRec && data && (
           <StudentSheet
-            key={openRec.protocolo}
+            key={openRec.id}
             rec={openRec}
             header={data.cabecalho}
             steps={STEPS}
@@ -527,6 +531,7 @@ export default function AdminApp() {
             diploma={diploma}
             registrosUsados={registros}
             proximos={data.proximos ?? ''}
+            repetidos={recs.filter((r) => r.protocolo === openRec.protocolo && r.id !== openRec.id)}
             liberado={(data.liberados ?? []).includes(openRec.protocolo)}
           />
         )}

@@ -23,6 +23,7 @@ export function StudentSheet({
   registrosUsados,
   proximos = '',
   liberado = false,
+  repetidos = [],
 }: {
   rec: Rec;
   header: string[];
@@ -35,6 +36,8 @@ export function StudentSheet({
   proximos?: string;
   /** Cancelada cujo CPF já foi liberado para mandar o formulário de novo. */
   liberado?: boolean;
+  /** Outras linhas da planilha com o mesmo protocolo (não deveria haver). */
+  repetidos?: Rec[];
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useFocusTrap(ref, true, onClose);
@@ -120,6 +123,16 @@ export function StudentSheet({
                 </span>
               )}
             </p>
+            {repetidos.length > 0 && (
+              <p
+                role="note"
+                className="mt-2 rounded-xl border-2 border-danger/50 bg-danger/10 p-3 text-sm"
+              >
+                <strong>Protocolo repetido na planilha.</strong> Também está em:{' '}
+                {repetidos.map((r) => `${r.nome || '(sem nome)'} (${r.status})`).join(', ')}.
+                Confira na planilha antes de mudar o status: a mudança pode cair na outra linha.
+              </p>
+            )}
           </div>
           <button
             type="button"
