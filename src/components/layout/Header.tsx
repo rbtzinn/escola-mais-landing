@@ -49,7 +49,7 @@ export function Header() {
         )}
       >
         <Link href="/" aria-label="Escola+, ir para o início" className="rounded-sm">
-          <Logo className={home ? 'lg:text-[2.9vw]' : undefined} />
+          <Logo className={home ? 'lg:text-[2.9vw]' : undefined} onPink={home && !scrolled} />
         </Link>
         <nav
           aria-label="Principal"

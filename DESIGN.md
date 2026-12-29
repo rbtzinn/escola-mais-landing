@@ -31,7 +31,8 @@ Contraste: creme sobre rosa (≈3,2:1) só em texto grande; texto pequeno sobre 
 
 - **Jersey 15** (`font-pixel`): só o título "Hoje na escola" e os números dos passos. A medição automática não reconhece fontes pixel; a escolha segue o pedido do usuário.
 - **Barlow Condensed** 700/800 (`font-display`): títulos, botões grandes, crachás.
-- **Barlow** (`font-sans`): texto e logo ("Escola+" em 700).
+- **Barlow** (`font-sans`): texto e o nome "Escola+" (700) ao lado da logo.
+- **Logo:** livro aberto com o "+" no espaço vazio. Páginas de cima na cor do texto, de baixo em rosa (azuis sobre fundo rosa), losango amarelo. No painel e no formulário, só a logo, sem o nome.
 - **Martian Mono** (`font-mono`): linhas de dado e de máquina (a frase de confiança do topo, legendas).
 
 ## Materiais e componentes
