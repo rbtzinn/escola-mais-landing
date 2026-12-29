@@ -96,16 +96,26 @@ export function Notice({ tone = 'ok', children }: { tone?: 'ok' | 'error'; child
   );
 }
 
+/** Status da matrícula: bolinha para o normal; o selo amarelo fica para o que pede atenção. */
 export function StatusBadge({ status }: { status: string }) {
+  if (status === 'Pendente')
+    return (
+      <span className="inline-flex shrink-0 items-center rounded-full bg-accent px-2.5 py-0.5 text-sm font-bold text-on-accent">
+        {status}
+      </span>
+    );
+  const cancelado = status === 'Cancelado';
   return (
     <span
       className={clsx(
-        'inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-sm font-bold',
-        status === 'Pendente' && 'bg-accent text-on-accent',
-        status === 'Cancelado' && 'bg-fg/15 text-fg-muted line-through',
-        status !== 'Pendente' && status !== 'Cancelado' && 'bg-ok text-on-ok',
+        'inline-flex shrink-0 items-center gap-1.5 text-sm font-medium',
+        cancelado ? 'text-fg-muted' : 'text-fg',
       )}
     >
+      <span
+        aria-hidden="true"
+        className={clsx('size-2 rounded-full', cancelado ? 'bg-fg/30' : 'bg-ok')}
+      />
       {status}
     </span>
   );

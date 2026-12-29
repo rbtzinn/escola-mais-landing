@@ -531,6 +531,38 @@ describe('filtro pelos gráficos', () => {
     expect(within(tabela).queryByText('Ana Souza')).not.toBeInTheDocument();
   });
 
+  it('aba Matrículas: abas por status com número, busca que acha cancelada e ordem por coluna', async () => {
+    const user = userEvent.setup();
+    const base = panel('direcao');
+    const st = base.cabecalho.indexOf('Status');
+    const cancelada = base.linhas[1].map((v, c) => (c === st ? 'Cancelado' : v));
+    api.mockImplementation(async (action: string) =>
+      action === 'login'
+        ? { status: 'ok', sessao: 's', nome: 'Maria', papel: 'direcao', exp: Date.now() + 1e6 }
+        : { ...base, linhas: [base.linhas[0], cancelada] },
+    );
+    window.history.replaceState(null, '', '/admin/matriculas');
+    render(<AdminApp />);
+    await user.type(screen.getByLabelText('Login'), 'maria');
+    await user.type(screen.getByLabelText('Senha'), 'certa1234');
+    await user.click(screen.getByRole('button', { name: 'Entrar' }));
+    const abas = await screen.findByRole('group', { name: 'Status' });
+    expect(within(abas).getByRole('button', { name: 'Ativas 1' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(screen.queryByRole('button', { name: /^João Ávila/ })).not.toBeInTheDocument();
+
+    // Buscar uma cancelada estando nas ativas: a tela diz onde ela está.
+    await user.type(screen.getByLabelText('Buscar'), 'joao');
+    await user.click(screen.getByRole('button', { name: 'Ver nas canceladas' }));
+    expect(screen.getByRole('button', { name: /^João Ávila/ })).toBeInTheDocument();
+
+    const col = screen.getByRole('button', { name: 'Ordenar por aluno' });
+    await user.click(col);
+    expect(col).toHaveAccessibleName('Ordenar por aluno, crescente');
+  });
+
   it('protocolo repetido: a cancelada não fica presa na tabela e a ficha avisa', async () => {
     const user = userEvent.setup();
     const base = panel('direcao');
