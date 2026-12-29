@@ -19,12 +19,12 @@ export interface NavTab<T extends string> {
 
 const PAPEL = { direcao: 'Direção', coordenacao: 'Coordenação' } as const;
 
-function Brand({ compact = false }: { compact?: boolean }) {
+function Brand() {
   const CONFIG = usePanelConfig();
   return (
-    <div className={clsx('min-w-0', !compact && 'flex flex-col items-center text-center')}>
-      <BrandLogo compact={compact} />
-      <p className={clsx('text-sm text-cream/80', compact ? 'mt-1 truncate' : 'mt-2')}>
+    <div className="flex min-w-0 flex-col items-center text-center">
+      <BrandLogo />
+      <p className="mt-2 text-sm text-cream/80">
         {CONFIG.escola} · {CONFIG.modalidade}
       </p>
     </div>
@@ -101,13 +101,20 @@ export function Sidebar<T extends string>({
   );
 }
 
-/** Barra de cima do celular e do tablet: só a marca (as seções ficam embaixo). */
+/**
+ * Barra de cima do celular e do tablet: a logo de um lado e a escola do outro (as seções ficam
+ * embaixo). A modalidade não entra: ela já aparece no seletor logo abaixo.
+ */
 export function TopBar({ children }: { children?: ReactNode }) {
+  const CONFIG = usePanelConfig();
   return (
     <header className="paper-blue sticky top-0 z-30 text-cream lg:hidden">
       <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 sm:px-8">
-        <Brand compact />
-        {children}
+        <BrandLogo compact />
+        <div className="flex min-w-0 items-center gap-2">
+          <p className="truncate font-semibold">{CONFIG.escola}</p>
+          {children}
+        </div>
       </div>
     </header>
   );
