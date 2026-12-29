@@ -1,6 +1,7 @@
 import clsx from 'clsx';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { configFor, FORMULARIOS, type Modalidade } from '@/config';
+import { BrandLogo } from '@/components/Brand';
 import { Icon } from '@/components/icons';
 import {
   api,
@@ -310,11 +311,7 @@ export default function AdminApp() {
           {!anySession && (
             <header className="paper-blue hidden text-cream lg:block">
               <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-8 py-4">
-                <p className="text-xl font-bold tracking-tight">
-                  Escola<span aria-hidden="true">+</span>
-                  <span className="sr-only">mais</span>{' '}
-                  <span className="font-pixel text-2xl uppercase">Painel</span>
-                </p>
+                <BrandLogo />
                 <ThemeToggle />
               </div>
             </header>

@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { CONFIG, periodoValido, tituloFor } from '@/config';
 import { ClosedGate } from '@/components/ClosedGate';
 import { FieldView } from '@/components/FieldView';
+import { BrandLogo, Credit } from '@/components/Brand';
 import { Icon } from '@/components/icons';
 import { useTheme } from '@/hooks/useTheme';
 import { hideCpf, onlyDigits } from '@/lib/cpf';
@@ -370,6 +371,9 @@ export default function App() {
             }}
           />
         </main>
+        <footer className="px-5 pb-6 text-center text-fg-muted">
+          <Credit className="hover:text-fg" />
+        </footer>
       </div>
     );
 
@@ -400,10 +404,7 @@ export default function App() {
       )}
       <header className="paper-blue text-cream">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-5 py-3 sm:px-8">
-          <p className="text-xl font-bold tracking-tight">
-            Escola<span aria-hidden="true">+</span>
-            <span className="sr-only">mais</span>
-          </p>
+          <BrandLogo compact />
           <ThemeToggle />
         </div>
         <div className="mx-auto flex max-w-5xl items-center gap-4 px-5 pt-2 pb-6 sm:gap-6 sm:px-8 sm:pb-8">
@@ -468,7 +469,7 @@ export default function App() {
                         here
                           ? 'bg-on-primary text-primary'
                           : done
-                            ? 'bg-ok text-on-ok'
+                            ? 'text-on-ok bg-ok'
                             : 'border border-fg/30',
                       )}
                     >
@@ -701,7 +702,7 @@ export default function App() {
 
           {phase === 'done' && (
             <section aria-labelledby="enviada" className="space-y-5 text-center">
-              <span className="mx-auto flex size-16 items-center justify-center rounded-full bg-ok text-on-ok">
+              <span className="text-on-ok mx-auto flex size-16 items-center justify-center rounded-full bg-ok">
                 <Icon name="check" size={36} strokeWidth={2.5} />
               </span>
               <h2
@@ -780,6 +781,9 @@ export default function App() {
           )}
         </main>
       </div>
+      <footer className="px-5 pb-6 text-center text-fg-muted">
+        <Credit className="hover:text-fg" />
+      </footer>
     </div>
   );
 }

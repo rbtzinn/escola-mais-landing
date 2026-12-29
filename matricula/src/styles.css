@@ -10,6 +10,8 @@
 /* Tokens copiados do Escola+ (src/app/globals.css da landing): mesmo visual, projeto separado. */
 :root {
   --pink: #fc3b7f;
+  /* Rosa da marca sobre o azul. */
+  --pink-soft: #ff6fa0;
   --blue: #0032a8;
   --cream: #fef1cf;
   --ink: #141a3c;
@@ -102,6 +104,7 @@
   --color-on-whatsapp: var(--on-whatsapp);
   --color-line: var(--line);
   --color-pink: var(--pink);
+  --color-pink-soft: var(--pink-soft);
   --color-blue: var(--blue);
   --color-cream: var(--cream);
   --color-ink: var(--ink);
@@ -123,7 +126,6 @@
   --radius-2xl: 16px;
   --radius-3xl: 22px;
 }
-
 
 html {
   -webkit-text-size-adjust: 100%;
@@ -263,7 +265,6 @@ html {
     animation-duration: 0.01ms !important;
   }
 }
-
 
 /* Painel: espaço da barra de baixo do celular (as barras fixas de salvar ficam acima dela). */
 :root {
