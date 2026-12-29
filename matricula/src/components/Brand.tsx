@@ -10,23 +10,12 @@ export function BrandMark({ className }: { className?: string }) {
   );
 }
 
-/** Marca com o nome ao lado, para fundo azul. */
+/** Só a logo, para fundo azul; o nome vai para o leitor de tela. */
 export function BrandLogo({ compact = false }: { compact?: boolean }) {
   return (
-    <p
-      className={clsx(
-        'flex items-center leading-none font-bold tracking-tight',
-        compact ? 'gap-2 text-xl' : 'gap-2.5 text-2xl',
-      )}
-    >
-      <BrandMark className={compact ? 'h-6 w-auto' : 'h-8 w-auto'} />
-      <span>
-        Escola
-        <span aria-hidden="true" className="text-pink-soft">
-          +
-        </span>
-        <span className="sr-only">mais</span>
-      </span>
+    <p>
+      <BrandMark className={compact ? 'h-8 w-auto' : 'h-11 w-auto'} />
+      <span className="sr-only">Escola mais</span>
     </p>
   );
 }
