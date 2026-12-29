@@ -282,7 +282,9 @@ export default function AdminApp() {
   const base = useMemo(() => buildSteps(cfg), [cfg]);
   const STEPS = useMemo(() => applyForm(base, parseOverride(formDados)), [base, formDados]);
   const openRec: Rec | undefined = recs.find((r) => r.id === open);
-  const select = (t: Tab) => {
+  const [abaLista, setAbaLista] = useState<string>();
+  const select = (t: Tab, lista?: string) => {
+    setAbaLista(lista);
     go({ tab: t, form: null });
     window.scrollTo({ top: 0 });
   };
@@ -324,8 +326,8 @@ export default function AdminApp() {
           <main
             className={clsx(
               'mx-auto px-4 py-5',
-              // Gráficos e Matrículas usam a largura toda; as outras abas são de leitura e campos.
-              anySession && (current === 'graficos' || current === 'alunos')
+              // Visão geral, Gráficos e Matrículas usam a largura toda; as outras abas são de leitura e campos.
+              anySession && (current === 'geral' || current === 'graficos' || current === 'alunos')
                 ? 'space-y-4 sm:px-6'
                 : 'max-w-5xl space-y-5 sm:px-8 sm:py-8',
               anySession && 'pb-[calc(var(--nav-space)+1.5rem)] lg:pb-10',
@@ -433,11 +435,17 @@ export default function AdminApp() {
                   />
                 )}
                 {current === 'geral' && (
-                  <Overview stats={st} recs={shown} onOpen={(r) => openSheet(r.id)} />
+                  <Overview
+                    stats={st}
+                    recs={shown}
+                    onOpen={(r) => openSheet(r.id)}
+                    onList={(status) => select('alunos', status)}
+                  />
                 )}
                 {current === 'alunos' && (
                   <Students
                     recs={shown}
+                    abaInicial={abaLista}
                     header={data.cabecalho}
                     onOpen={(r) => openSheet(r.id)}
                     onDiploma={async (r) => {

@@ -97,8 +97,25 @@ describe('painel administrativo', () => {
     api.mockReset();
     await user.clear(screen.getByLabelText('Senha'));
     await entrarDepois(user);
-    expect(screen.getByText('Matrículas ativas').nextSibling).toHaveTextContent('2');
+    expect(screen.getByRole('button', { name: '2 matrículas ativas' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /João Ávila/ })).toBeInTheDocument();
+  });
+
+  it('Visão geral: clicar no número abre Matrículas naquele status', async () => {
+    const user = userEvent.setup();
+    await entrar(user);
+    await user.click(screen.getByRole('button', { name: /^\d+ pendentes?$/ }));
+    expect(await screen.findByRole('heading', { name: 'Matrículas' })).toBeInTheDocument();
+    const abas = screen.getByRole('group', { name: 'Status' });
+    expect(within(abas).getByRole('button', { name: /^Pendentes/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    // Pelo menu, volta a abrir em Ativas.
+    const nav = screen.getByRole('navigation', { name: 'Seções do painel' });
+    await user.click(within(nav).getByRole('button', { name: 'Visão geral' }));
+    await user.click(within(nav).getByRole('button', { name: 'Matrículas' }));
+    expect(screen.getByRole('button', { name: /^Ativas/ })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('celular: barra de baixo com as principais e o resto em "Mais"', async () => {
@@ -653,7 +670,7 @@ describe('um link só para Integrado e Subsequente', () => {
       'true',
     );
     // Só o aluno da planilha do Integrado.
-    expect(screen.getByText('Matrículas ativas').nextSibling).toHaveTextContent('1');
+    expect(screen.getByRole('button', { name: '1 matrícula ativa' })).toBeInTheDocument();
 
     const nav = screen.getByRole('navigation', { name: 'Seções do painel' });
     await user.click(within(nav).getByRole('button', { name: 'Gráficos' }));
