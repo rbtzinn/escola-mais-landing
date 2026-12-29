@@ -75,7 +75,7 @@ Como funciona: o formulário "de fábrica" está no código (`src/lib/schema.ts`
 
 ## Gráficos do painel
 
-Aba **Gráficos** (direção e coordenação), do período escolhido, só matrículas ativas. No computador ela usa a largura toda da tela (como a aba Matrículas), com os gráficos em duas ou três colunas:
+Aba **Gráficos** (direção e coordenação), do período escolhido, só matrículas ativas. No computador ela usa a largura toda da tela (como a aba Matrículas), com os gráficos em duas ou três colunas. Ao filtrar, os cartões não mudam de tamanho: as barras se mexem e as zeradas ficam no lugar. Na barra fica só o número; a porcentagem aparece ao passar o mouse:
 
 - **Onde moram:** por cidade e por bairro;
 - **Distância da escola:** faixas (até 2, 2 a 5, 5 a 10, 10 a 20 e mais de 20 km), a média e um mapa simples (a escola no centro, anéis de distância e um círculo por bairro). A distância é em linha reta, pelo bairro e pela cidade, calculada pelo script da planilha (coluna "Distância da escola (km)");

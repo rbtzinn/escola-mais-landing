@@ -179,9 +179,6 @@ export function ChartTable({
           )}
         </p>
       </div>
-      <p className="text-sm text-fg-muted">
-        Clique no curso, status, bairro, idade ou sexo para filtrar; no nome, para abrir a ficha.
-      </p>
       {sorted.length === 0 ? (
         <p className="rounded-2xl border-2 border-dashed border-fg/20 p-6 text-center text-fg-muted">
           Nenhuma matrícula com esses filtros.

@@ -7,6 +7,7 @@ export function FilterBar({
   shown,
   total,
   canceladas,
+  dica,
   onRemove,
   onClear,
 }: {
@@ -17,16 +18,22 @@ export function FilterBar({
   total: number;
   /** Canceladas que batem com os filtros (aparecem só na lista). */
   canceladas: number;
+  /** Texto no lugar da faixa quando não há filtro. */
+  dica?: string;
   onRemove: (dim: Dim) => void;
   onClear: () => void;
 }) {
   const on = DIMS.filter((d) => filters[d]);
-  if (!on.length) return null;
+  if (!on.length)
+    // Nos gráficos, a dica guarda o lugar da faixa: a página não pula ao filtrar.
+    return dica ? (
+      <p className="flex min-h-[3.75rem] items-center text-sm text-fg-muted">{dica}</p>
+    ) : null;
   return (
     <div
       role="region"
       aria-label="Filtros ativos"
-      className="flex flex-wrap items-center gap-2 rounded-2xl border-2 border-primary/40 bg-primary/10 px-3 py-2.5"
+      className="flex min-h-[3.75rem] flex-wrap items-center gap-2 rounded-2xl border-2 border-primary/40 bg-primary/10 px-3 py-2.5"
     >
       <p className="mr-1 font-semibold">
         <Icon name="search" size={16} className="mr-1.5 inline align-[-2px]" />

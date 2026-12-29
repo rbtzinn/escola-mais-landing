@@ -72,6 +72,22 @@ export function countBars(values: string[], top = Infinity, outros = 'Outros'): 
   return [...all.slice(0, top), { label: outros, n: rest }];
 }
 
+/**
+ * Conta os valores nas barras de `base`, na mesma ordem (0 se sumiram); o que não tem barra própria
+ * entra na de "Outros". Assim, ao filtrar, nenhuma barra some nem troca de lugar.
+ */
+export function countOnBase(values: string[], base: Bar[]): Bar[] {
+  const out = base.map((b) => ({ label: b.label, n: 0 }));
+  const byLabel = new Map(out.map((b) => [b.label, b]));
+  const group = out.find((b) => isGroupBar(b.label));
+  for (const v of values) {
+    const k = v.trim();
+    const bar = k ? (byLabel.get(k) ?? group) : undefined;
+    if (bar) bar.n++;
+  }
+  return out;
+}
+
 const SEM = 'Sem informação';
 
 /** Nome da faixa de um número ("2 a 5 km"), ou "Sem informação". */
