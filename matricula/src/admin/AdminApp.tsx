@@ -413,6 +413,7 @@ export default function AdminApp() {
                     shown={shown.filter((r) => r.status !== 'Cancelado').length}
                     total={recs.filter((r) => r.status !== 'Cancelado').length}
                     canceladas={shown.filter((r) => r.status === 'Cancelado').length}
+                    dica={current === 'graficos' ? 'Clique em um gráfico para filtrar.' : undefined}
                     onRemove={(d) => setFilter({ ...filtros, [d]: undefined })}
                     onClear={() => setFilter({})}
                   />

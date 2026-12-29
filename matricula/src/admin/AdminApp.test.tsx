@@ -398,7 +398,7 @@ describe('painel administrativo', () => {
         name: /Gráficos/,
       }),
     );
-    expect(screen.getByRole('heading', { name: 'Por cidade' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Cidade' })).toBeInTheDocument();
     expect(screen.getByRole('img', { name: /Mapa de distância/ })).toBeInTheDocument();
     expect(screen.getByText('Até 2 km')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Comparar anos' })).toBeInTheDocument();
@@ -453,6 +453,9 @@ describe('filtro pelos gráficos', () => {
     expect(filtros).toHaveTextContent('Mostrando 1 de 2 matrículas');
     // O gráfico de sexo já segue o filtro: só Feminino.
     expect(screen.queryByRole('button', { name: /^Masculino/ })).not.toBeInTheDocument();
+    // A barra zerada não some: fica no lugar, sem clique.
+    const sexo = screen.getByRole('heading', { name: 'Sexo' }).closest('section')!;
+    expect(within(sexo).getByText('Masculino')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Rio Doce · Olinda/ })).toHaveAttribute(
       'aria-pressed',
       'true',
