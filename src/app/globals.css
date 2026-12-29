@@ -8,6 +8,8 @@
  */
 :root {
   --pink: #fc3b7f;
+  /* Rosa da logo. */
+  --pink-soft: #ff6fa0;
   --blue: #0032a8;
   --cream: #fef1cf;
   --ink: #141a3c;
@@ -80,6 +82,7 @@
   --color-on-whatsapp: var(--on-whatsapp);
   --color-line: var(--line);
   --color-pink: var(--pink);
+  --color-pink-soft: var(--pink-soft);
   --color-blue: var(--blue);
   --color-cream: var(--cream);
   --color-ink: var(--ink);

@@ -46,7 +46,7 @@ export function ReceiptButton({
   return (
     <div className="space-y-2">
       <Button variant="ghost" icon="download" onClick={() => void baixar()} disabled={busy}>
-        {busy ? 'Gerando…' : 'Comprovante de matrícula (PDF)'}
+        {busy ? 'Gerando…' : 'Baixar comprovante (PDF)'}
       </Button>
       {erro && <Notice tone="error">{erro}</Notice>}
     </div>

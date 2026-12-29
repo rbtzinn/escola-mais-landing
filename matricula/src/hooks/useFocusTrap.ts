@@ -22,7 +22,11 @@ export function useFocusTrap(
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
 
-    const items = () => Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE));
+    // Fora: abas escondidas e itens que só recebem foco pelas setas.
+    const items = () =>
+      Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+        (el) => el.tabIndex >= 0 && !el.closest('[hidden]'),
+      );
     const start = initialFocus ? container.querySelector<HTMLElement>(initialFocus) : null;
     (start ?? items()[0] ?? container).focus();
 

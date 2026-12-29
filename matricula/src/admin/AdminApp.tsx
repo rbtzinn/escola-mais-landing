@@ -1,6 +1,7 @@
 import clsx from 'clsx';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { configFor, FORMULARIOS, type Modalidade } from '@/config';
+import { BrandLogo } from '@/components/Brand';
 import { Icon } from '@/components/icons';
 import {
   api,
@@ -24,7 +25,7 @@ import { Login } from './Login';
 import { Overview } from './Overview';
 import { NextSteps } from './NextSteps';
 import { Period } from './Period';
-import { StudentSheet } from './StudentSheet';
+import { StudentSheet, type SheetTab } from './StudentSheet';
 import { Students } from './Students';
 import type { PanelData } from './types';
 import { BottomNav, MoreSheet, Sidebar, TopBar, type NavTab } from './Shell';
@@ -148,6 +149,11 @@ export default function AdminApp() {
   }, []);
   const setFilter = (f: Filters, replace = false) => go(route, f, replace);
   const [open, setOpen] = useState<string | null>(null);
+  const [aba, setAba] = useState<SheetTab>('matricula');
+  const openSheet = (id: string, tab: SheetTab = 'matricula') => {
+    setAba(tab);
+    setOpen(id);
+  };
   const [more, setMore] = useState(false);
   /** Ano ou semestre escolhido no painel ('' = o mais novo). */
   const [periodo, setPeriodo] = useState('');
@@ -310,11 +316,7 @@ export default function AdminApp() {
           {!anySession && (
             <header className="paper-blue hidden text-cream lg:block">
               <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-8 py-4">
-                <p className="text-xl font-bold tracking-tight">
-                  Escola<span aria-hidden="true">+</span>
-                  <span className="sr-only">mais</span>{' '}
-                  <span className="font-pixel text-2xl uppercase">Painel</span>
-                </p>
+                <BrandLogo />
                 <ThemeToggle />
               </div>
             </header>
@@ -427,21 +429,21 @@ export default function AdminApp() {
                     periodo={data.periodo_aba ?? ''}
                     filters={filtros}
                     onFilter={(d, v, replace) => setFilter({ ...filtros, [d]: v }, replace)}
-                    onOpen={(r) => setOpen(r.id)}
+                    onOpen={(r) => openSheet(r.id)}
                   />
                 )}
                 {current === 'geral' && (
-                  <Overview stats={st} recs={shown} onOpen={(r) => setOpen(r.id)} />
+                  <Overview stats={st} recs={shown} onOpen={(r) => openSheet(r.id)} />
                 )}
                 {current === 'alunos' && (
                   <Students
                     recs={shown}
                     header={data.cabecalho}
-                    onOpen={(r) => setOpen(r.id)}
+                    onOpen={(r) => openSheet(r.id)}
                     onDiploma={async (r) => {
                       const fill = fillFromSaved(STEPS, data.cabecalho, r.row, r.cpf, diploma);
                       // Falta algo (ex.: SISTEC)? A ficha abre mostrando o quê.
-                      if (fill.missing.length) return setOpen(r.id);
+                      if (fill.missing.length) return openSheet(r.id, 'diploma');
                       try {
                         await downloadDiploma(fill, fill.values.nome || r.nome);
                       } catch (e) {
@@ -525,6 +527,7 @@ export default function AdminApp() {
           <StudentSheet
             key={openRec.id}
             rec={openRec}
+            aba={aba}
             header={data.cabecalho}
             steps={STEPS}
             run={run}

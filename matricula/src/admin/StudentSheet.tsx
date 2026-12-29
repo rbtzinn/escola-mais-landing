@@ -1,5 +1,5 @@
 import clsx from 'clsx';
-import { useRef, useState } from 'react';
+import { useRef, useState, type KeyboardEvent } from 'react';
 import { Icon } from '@/components/icons';
 import { FieldLabel, fieldClasses } from '@/components/ui/Field';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
@@ -12,9 +12,30 @@ import { ReceiptButton } from './ReceiptButton';
 import type { Run } from './types';
 import { Button, Notice, StatusBadge } from './ui';
 
-/** Ficha do aluno num painel lateral (sem <dialog>): status com motivo e todos os dados. */
+const ABAS = [
+  { id: 'matricula', label: 'Matrícula' },
+  { id: 'diploma', label: 'Diploma' },
+  { id: 'dados', label: 'Dados' },
+] as const;
+export type SheetTab = (typeof ABAS)[number]['id'];
+
+function Dados({ items }: { items: { label: string; value: string }[] }) {
+  return (
+    <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
+      {items.map((it) => (
+        <div key={it.label} className="min-w-0">
+          <dt className="text-xs text-fg-muted">{it.label}</dt>
+          <dd className="font-medium break-words">{it.value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** Ficha do aluno num painel lateral (sem <dialog>), em abas: matrícula, diploma e dados. */
 export function StudentSheet({
   rec,
+  aba: inicial = 'matricula',
   header,
   steps,
   run,
@@ -26,6 +47,8 @@ export function StudentSheet({
   repetidos = [],
 }: {
   rec: Rec;
+  /** Aba que abre primeiro. */
+  aba?: SheetTab;
   header: string[];
   steps: Step[];
   run: Run;
@@ -41,12 +64,39 @@ export function StudentSheet({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useFocusTrap(ref, true, onClose);
+  const [aba, setAba] = useState<SheetTab>(inicial);
   const [status, setStatus] = useState(rec.status);
   const [obs, setObs] = useState(rec.observacao);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
   const changed = status !== rec.status || obs.trim() !== rec.observacao;
   const sections = ficha(steps, header, rec.row);
+  const matricula = sections.find((s) => s.title === 'Matrícula')?.items ?? [];
+  if (rec.alteradoPor)
+    matricula.push({
+      label: 'Última mudança de status',
+      value: `${rec.alteradoPor}, ${rec.alteradoEm}`,
+    });
+
+  const onTabKey = (e: KeyboardEvent) => {
+    const i = ABAS.findIndex((t) => t.id === aba);
+    const to = {
+      ArrowRight: (i + 1) % ABAS.length,
+      ArrowLeft: (i + ABAS.length - 1) % ABAS.length,
+      Home: 0,
+      End: ABAS.length - 1,
+    }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    setAba(ABAS[to].id);
+    document.getElementById(`ficha-aba-${ABAS[to].id}`)?.focus();
+  };
+  const painel = (id: SheetTab) => ({
+    id: `ficha-${id}`,
+    role: 'tabpanel',
+    'aria-labelledby': `ficha-aba-${id}`,
+    hidden: aba !== id,
+  });
 
   const save = async () => {
     if (status !== 'Matriculado' && !obs.trim()) {
@@ -90,176 +140,201 @@ export function StudentSheet({
 
   return (
     <div className="fixed inset-0 z-40 flex justify-end">
-      <div className="absolute inset-0 bg-ink/50" aria-hidden="true" onClick={onClose} />
+      <div
+        className="fade-in absolute inset-0 bg-ink/40 backdrop-blur-sm"
+        aria-hidden="true"
+        onClick={onClose}
+      />
       <div
         ref={ref}
         role="region"
         aria-labelledby="ficha-titulo"
-        className="sheet-enter sheet-enter-side relative flex h-full w-full max-w-2xl flex-col overflow-y-auto bg-bg shadow-2xl"
+        className="sheet-enter sheet-enter-side relative flex h-full w-full max-w-xl flex-col overflow-y-auto bg-bg shadow-2xl"
       >
-        <div className="sticky top-0 z-10 flex items-start gap-2 border-b border-fg/10 bg-bg/95 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 backdrop-blur sm:justify-between sm:gap-3 sm:px-5 sm:py-4">
-          {/* No celular a ficha é uma tela: volta pela seta à esquerda. */}
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Voltar para a lista"
-            className="flex size-11 shrink-0 items-center justify-center rounded-full hover:bg-muted sm:hidden"
-          >
-            <Icon name="back" />
-          </button>
-          <div className="min-w-0 flex-1">
-            <p className="font-mono text-sm text-fg-muted">{rec.protocolo}</p>
-            <h2
-              id="ficha-titulo"
-              className="font-display text-2xl leading-tight font-extrabold text-balance sm:text-3xl"
+        <div className="sticky top-0 z-10 border-b border-fg/10 bg-bg/95 backdrop-blur">
+          <div className="flex items-start gap-2 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2 sm:gap-3 sm:px-6 sm:pt-5">
+            {/* No celular a ficha é uma tela: volta pela seta à esquerda. */}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Voltar para a lista"
+              className="flex size-11 shrink-0 items-center justify-center rounded-full hover:bg-muted sm:hidden"
             >
-              {rec.nome || '(sem nome)'}
-            </h2>
-            <p className="mt-1 flex flex-wrap items-center gap-2 text-sm">
-              <StatusBadge status={rec.status} />
-              {rec.alteradoPor && (
-                <span className="text-fg-muted">
-                  por {rec.alteradoPor} em {rec.alteradoEm}
-                </span>
-              )}
-            </p>
-            {repetidos.length > 0 && (
-              <p
-                role="note"
-                className="mt-2 rounded-xl border-2 border-danger/50 bg-danger/10 p-3 text-sm"
+              <Icon name="back" />
+            </button>
+            <div className="min-w-0 flex-1">
+              <h2
+                id="ficha-titulo"
+                className="font-display text-2xl leading-tight font-extrabold text-balance sm:text-3xl"
               >
-                <strong>Protocolo repetido na planilha.</strong> Também está em:{' '}
-                {repetidos.map((r) => `${r.nome || '(sem nome)'} (${r.status})`).join(', ')}.
-                Confira na planilha antes de mudar o status: a mudança pode cair na outra linha.
+                {rec.nome || '(sem nome)'}
+              </h2>
+              <p className="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-fg-muted">
+                <StatusBadge status={rec.status} />
+                {rec.curso}
               </p>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Fechar ficha"
-            className="hidden size-11 shrink-0 items-center justify-center rounded-full hover:bg-muted sm:flex"
-          >
-            <Icon name="close" />
-          </button>
-        </div>
-
-        <div className="space-y-6 px-4 pt-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:px-5">
-          <section
-            aria-labelledby="status-titulo"
-            className="space-y-3 rounded-2xl border-2 border-fg/15 bg-surface p-4"
-          >
-            <h3 id="status-titulo" className="font-display text-xl font-extrabold">
-              Status da matrícula
-            </h3>
-            <div
-              role="radiogroup"
-              aria-labelledby="status-titulo"
-              className="grid grid-cols-3 gap-2 sm:flex sm:flex-wrap"
-            >
-              {STATUS.map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  role="radio"
-                  aria-checked={status === s}
-                  onClick={() => setStatus(s)}
-                  className={clsx(
-                    'min-h-12 rounded-xl border-2 px-2 font-semibold sm:min-h-11 sm:px-4',
-                    status === s
-                      ? 'border-primary bg-primary text-on-primary'
-                      : 'border-fg/25 bg-surface hover:border-fg',
-                  )}
+              {repetidos.length > 0 && (
+                <p
+                  role="note"
+                  className="mt-2 rounded-xl border-2 border-danger/50 bg-danger/10 p-3 text-sm"
                 >
-                  {s}
-                </button>
-              ))}
+                  <strong>Protocolo repetido na planilha.</strong> Também está em:{' '}
+                  {repetidos.map((r) => `${r.nome || '(sem nome)'} (${r.status})`).join(', ')}.
+                  Confira na planilha antes de mudar o status: a mudança pode cair na outra linha.
+                </p>
+              )}
             </div>
-            {status !== 'Matriculado' && (
-              <div>
-                <FieldLabel id="motivo">
-                  {status === 'Pendente' ? 'Motivo da pendência' : 'Motivo do cancelamento'}
-                </FieldLabel>
-                <textarea
-                  id="motivo"
-                  rows={2}
-                  value={obs}
-                  maxLength={500}
-                  onChange={(e) => setObs(e.target.value)}
-                  placeholder={
-                    status === 'Pendente'
-                      ? 'Ex.: falta comprovante de endereço'
-                      : 'Ex.: documentação errada, desclassificado'
-                  }
-                  className={clsx(fieldClasses(false), 'resize-y')}
-                />
-              </div>
-            )}
-            {rec.status === 'Cancelado' && status === 'Cancelado' && (
-              <div className="rounded-xl border-2 border-fg/15 bg-muted p-3 text-sm">
-                {liberado ? (
-                  <p className="flex items-start gap-2 font-semibold">
-                    <Icon name="check" size={18} className="mt-0.5 shrink-0 text-ok" />
-                    Novo envio liberado: este CPF já pode mandar o formulário de novo.
-                  </p>
-                ) : (
-                  <>
-                    <p>
-                      Matrícula cancelada: este CPF{' '}
-                      <strong>não consegue mandar o formulário de novo</strong> neste período (o
-                      aluno vê o aviso para falar com a coordenação).
-                    </p>
-                    <Button
-                      variant="ghost"
-                      icon="refresh"
-                      className="mt-2"
-                      disabled={busy}
-                      onClick={() => void liberar()}
-                    >
-                      Liberar novo envio
-                    </Button>
-                  </>
-                )}
-              </div>
-            )}
-            <Notice tone={msg?.tone}>{msg?.text}</Notice>
-            {/* No celular, com mudança por salvar, o botão vai para a barra fixa embaixo. */}
-            <Button
-              onClick={() => void save()}
-              disabled={busy || !changed}
-              icon={busy ? 'refresh' : 'check'}
-              className={clsx(changed && 'max-sm:hidden')}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Fechar ficha"
+              className="hidden size-11 shrink-0 items-center justify-center rounded-full hover:bg-muted sm:flex"
             >
-              {busy ? 'Salvando…' : 'Salvar status'}
-            </Button>
-          </section>
-
-          <ReceiptButton rec={rec} header={header} steps={steps} proximos={proximos} />
-
-          <DiplomaSection
-            rec={rec}
-            header={header}
-            steps={steps}
-            cfg={diploma}
-            registrosUsados={registrosUsados}
-            run={run}
-          />
-
-          {sections.map((s) => (
-            <section key={s.title}>
-              <h3 className="mb-2 font-display text-xl font-extrabold">{s.title}</h3>
-              <dl className="grid gap-x-6 gap-y-3 rounded-2xl border-2 border-fg/10 p-4 sm:grid-cols-2 sm:border-0 sm:p-0">
-                {s.items.map((it) => (
-                  <div key={it.label} className="min-w-0">
-                    <dt className="text-xs text-fg-muted">{it.label}</dt>
-                    <dd className="font-medium break-words">{it.value}</dd>
-                  </div>
-                ))}
-              </dl>
-            </section>
-          ))}
+              <Icon name="close" />
+            </button>
+          </div>
+          <div role="tablist" aria-label="Partes da ficha" className="flex px-3 sm:px-6">
+            {ABAS.map((t) => (
+              <button
+                key={t.id}
+                id={`ficha-aba-${t.id}`}
+                type="button"
+                role="tab"
+                aria-selected={aba === t.id}
+                aria-controls={`ficha-${t.id}`}
+                tabIndex={aba === t.id ? 0 : -1}
+                onClick={() => setAba(t.id)}
+                onKeyDown={onTabKey}
+                className={clsx(
+                  'min-h-11 flex-1 border-b-3 px-4 font-semibold transition-colors sm:flex-none',
+                  aba === t.id
+                    ? 'border-primary text-primary'
+                    : 'border-transparent text-fg-muted hover:text-fg',
+                )}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
         </div>
-        {changed && (
+
+        <div className="px-4 pt-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:px-6">
+          <div {...painel('matricula')} className="space-y-6">
+            <section aria-labelledby="status-titulo" className="space-y-3">
+              <h3 id="status-titulo" className="text-sm font-semibold">
+                Status
+              </h3>
+              <div
+                role="radiogroup"
+                aria-labelledby="status-titulo"
+                className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1"
+              >
+                {STATUS.map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    role="radio"
+                    aria-checked={status === s}
+                    onClick={() => setStatus(s)}
+                    className={clsx(
+                      'min-h-11 rounded-lg px-2 font-semibold transition-colors',
+                      status === s
+                        ? 'bg-primary text-on-primary'
+                        : 'text-fg-muted hover:bg-surface hover:text-fg',
+                    )}
+                  >
+                    {s}
+                  </button>
+                ))}
+              </div>
+              {status !== 'Matriculado' && (
+                <div>
+                  <FieldLabel id="motivo">
+                    {status === 'Pendente' ? 'Motivo da pendência' : 'Motivo do cancelamento'}
+                  </FieldLabel>
+                  <textarea
+                    id="motivo"
+                    rows={2}
+                    value={obs}
+                    maxLength={500}
+                    onChange={(e) => setObs(e.target.value)}
+                    placeholder={
+                      status === 'Pendente'
+                        ? 'Ex.: falta comprovante de endereço'
+                        : 'Ex.: documentação errada, desclassificado'
+                    }
+                    className={clsx(fieldClasses(false), 'resize-y')}
+                  />
+                </div>
+              )}
+              {rec.status === 'Cancelado' && status === 'Cancelado' && (
+                <div className="rounded-xl bg-muted p-3 text-sm">
+                  {liberado ? (
+                    <p className="flex items-start gap-2 font-semibold">
+                      <Icon name="check" size={18} className="mt-0.5 shrink-0 text-ok" />
+                      Novo envio liberado: este CPF já pode mandar o formulário de novo.
+                    </p>
+                  ) : (
+                    <>
+                      <p>Este CPF não consegue mandar o formulário de novo neste período.</p>
+                      <Button
+                        variant="ghost"
+                        icon="refresh"
+                        className="mt-2"
+                        disabled={busy}
+                        onClick={() => void liberar()}
+                      >
+                        Liberar novo envio
+                      </Button>
+                    </>
+                  )}
+                </div>
+              )}
+              <Notice tone={msg?.tone}>{msg?.text}</Notice>
+              {/* Só aparece com mudança por salvar; no celular vai para a barra fixa embaixo. */}
+              {changed && (
+                <Button
+                  onClick={() => void save()}
+                  disabled={busy}
+                  icon={busy ? 'refresh' : 'check'}
+                  className="max-sm:hidden"
+                >
+                  {busy ? 'Salvando…' : 'Salvar status'}
+                </Button>
+              )}
+            </section>
+            <div className="space-y-5 border-t border-fg/10 pt-5">
+              <Dados items={matricula} />
+              <ReceiptButton rec={rec} header={header} steps={steps} proximos={proximos} />
+            </div>
+          </div>
+
+          <div {...painel('diploma')}>
+            <DiplomaSection
+              rec={rec}
+              header={header}
+              steps={steps}
+              cfg={diploma}
+              registrosUsados={registrosUsados}
+              run={run}
+            />
+          </div>
+
+          <div {...painel('dados')} tabIndex={0} className="space-y-6">
+            {sections
+              .filter((s) => s.title !== 'Matrícula')
+              .map((s) => (
+                <section
+                  key={s.title}
+                  className="border-t border-fg/10 pt-5 first:border-0 first:pt-0"
+                >
+                  <h3 className="mb-3 font-display text-xl font-extrabold">{s.title}</h3>
+                  <Dados items={s.items} />
+                </section>
+              ))}
+          </div>
+        </div>
+        {changed && aba === 'matricula' && (
           <div className="sticky bottom-0 z-10 mt-auto border-t border-fg/10 bg-surface/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur sm:hidden">
             <Button
               onClick={() => void save()}

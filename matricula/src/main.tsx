@@ -8,6 +8,7 @@ import './styles.css';
 // matricula não baixa o código dele.
 const AdminApp = lazy(() => import('./admin/AdminApp'));
 const isAdmin = isAdminPath(window.location.pathname);
+if (isAdmin) document.title = 'Painel · Escola+';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
