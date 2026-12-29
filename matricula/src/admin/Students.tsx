@@ -23,7 +23,7 @@ function download(name: string, text: string) {
   URL.revokeObjectURL(url);
 }
 
-const ATIVAS = 'Ativas';
+export const ATIVAS = 'Ativas';
 const ABAS = [
   { id: ATIVAS, label: 'Ativas' },
   { id: 'Matriculado', label: 'Matriculadas' },
@@ -49,11 +49,14 @@ const COLUNAS =
 export function Students({
   recs,
   header,
+  abaInicial,
   onOpen,
   onDiploma,
 }: {
   recs: Rec[];
   header: string[];
+  /** Status que abre primeiro (quem clicou num número da Visão geral). */
+  abaInicial?: string;
   onOpen: (r: Rec) => void;
   /** Baixa o diploma (ou abre a ficha, se faltar algo). */
   onDiploma?: (r: Rec) => Promise<void>;
@@ -62,8 +65,10 @@ export function Students({
   const [busca, setBusca] = useState('');
   const [curso, setCurso] = useState('');
   // Quem chega com o filtro "Cancelado" dos gráficos já cai na aba das canceladas.
-  const [aba, setAba] = useState(() =>
-    recs.length > 0 && recs.every((r) => r.status === 'Cancelado') ? 'Cancelado' : ATIVAS,
+  const [aba, setAba] = useState(
+    () =>
+      abaInicial ??
+      (recs.length > 0 && recs.every((r) => r.status === 'Cancelado') ? 'Cancelado' : ATIVAS),
   );
   const [ordem, setOrdem] = useState<Sort>({ key: 'envio', desc: true });
   const cursos = useMemo(() => [...new Set(recs.map(courseKey))].sort(), [recs]);

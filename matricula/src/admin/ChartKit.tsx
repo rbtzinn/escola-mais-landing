@@ -12,7 +12,7 @@ import { isGroupBar, type Bar } from '@/lib/charts';
  */
 
 /** Cor do gráfico misturada com o fundo do cartão, mais suave. */
-const soft = (v: string) => `color-mix(in oklab, ${v} 82%, var(--color-surface))`;
+export const soft = (v: string) => `color-mix(in oklab, ${v} 82%, var(--color-surface))`;
 const color = (i: number) => soft(`var(--chart-${(i % 8) + 1})`);
 const pct = (n: number, total: number) => (total ? Math.round((n / total) * 100) : 0);
 const MOVE = 'motion-safe:duration-500 motion-safe:ease-out';
